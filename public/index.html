@@ -461,7 +461,7 @@ footer a:hover{color:var(--blush)}
           <div class="cal-key"><span><i></i>Closed</span><span><u></u>Selected</span></div>
           <div id="slotWrap" style="display:none">
             <h3 style="margin-top:32px;font-size:20px">Pick a slot</h3>
-            <p class="hint" style="margin-bottom:0">Each one-hour slot takes four riders.</p>
+            <p class="hint" style="margin-bottom:0" id="slotMsg">Each one-hour slot takes four riders.</p>
             <div class="slots" id="slots"></div>
           </div>
         </div>
@@ -502,6 +502,8 @@ footer a:hover{color:var(--blush)}
             <svg class="logo" style="height:38px;margin:0 auto;opacity:.85" viewBox="0 0 513 209.1"><use href="#wordmark"/></svg>
           </div>
         </div>
+
+        <div class="flag" id="bookErr"></div>
 
         <div class="panel-foot" id="foot">
           <button class="btn btn-ghost btn-sm" id="back" disabled><span>← Back</span></button>
@@ -807,24 +809,75 @@ footer a:hover{color:var(--blush)}
 
 <script>
 /* ============================================================
-   BOOKING ENGINE — matches The Ropes rate card exactly.
-   4 riders per one-hour slot. Rates per person, per slot.
+   BOOKING ENGINE — talks to the Worker API.
+   Rates come from /api/rates, live seats from /api/availability,
+   bookings are created by /api/bookings and then hand off to
+   the payment provider's checkout. Capacity is the Slot DO's call,
+   never this file's.
    ============================================================ */
-const RATES = [
-  {id:'public',  nm:'General Public',       ds:'Anyone riding who is not a Home Towers member or guest.', pr:250, ht:false, member:false},
-  {id:'guest',   nm:"HT Adult Guest",       ds:"A Home Towers member's adult guest. Needs group approval.", pr:200, ht:true,  member:false},
-  {id:'child',   nm:'HT Guest Child',       ds:"A Home Towers member's guest child. Needs group approval.", pr:150, ht:true,  member:false}
-];
-const BOARD = 50, PASS = 50, SLOT_CAP = 4;
-const S = {step:1, rate:null, date:null, slot:null, riders:1, boards:0, passes:0};
-const ZAR = n => n === 0 ? 'Free' : 'R' + n.toLocaleString('en-ZA');
+const BOARD = 50, PASS = 50;
+let SLOT_CAP = 4;
+
+/* Copy lives here; prices, labels and approval rules come from the API. */
+const BLURB = {
+  public:         'Anyone riding who is not a Home Towers member or guest.',
+  ht_adult_guest: "A Home Towers member's adult guest. Needs group approval.",
+  ht_child_guest: "A Home Towers member's guest child. Needs group approval."
+};
+const SHORT = {
+  public:         'General Public',
+  ht_adult_guest: 'HT Adult Guest',
+  ht_child_guest: 'HT Guest Child'
+};
+
+let RATES = [];
+const S = {step:1, rate:null, date:null, slot:null, hour:null, slotLeft:null,
+           riders:1, boards:0, passes:0, busy:false};
+
+const ZAR  = n => n === 0 ? 'Free' : 'R' + n.toLocaleString('en-ZA');
+const ymd  = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const hhmm = h => String(h).padStart(2,'0') + ':00';
+const dateObj = () => S.date ? new Date(S.date + 'T12:00:00') : null;
+
+const errBox = document.getElementById('bookErr');
+function showErr(msg){
+  errBox.innerHTML = msg ? `<b>${msg}</b>` : '';
+  errBox.classList.toggle('show', !!msg);
+}
+
+async function api(path, opts){
+  const r = await fetch(path, opts);
+  let data = {};
+  try { data = await r.json(); } catch (_) {}
+  if (!r.ok) throw Object.assign(new Error(data.error || `Request failed (${r.status})`),
+                                { status: r.status, data });
+  return data;
+}
+
+/* ---------------------------------------------------------- step 1: rates */
 
 const optWrap = document.getElementById('sessionOpts');
-optWrap.innerHTML = RATES.map(r => `
-  <button class="opt" data-rid="${r.id}">
-    <div class="nm">${r.nm}</div><div class="ds">${r.ds}</div>
-    <div class="pr">${r.pr === 0 ? 'FREE' : 'R'+r.pr}</div>
-  </button>`).join('');
+async function loadRates(){
+  optWrap.innerHTML = '<p class="empty">Loading rates…</p>';
+  try {
+    const { rates } = await api('/api/rates');
+    RATES = rates.map(r => ({
+      id: r.id,
+      nm: SHORT[r.id] || r.label,
+      ds: BLURB[r.id] || '',
+      pr: r.cents / 100,
+      ht: !!r.needs_approval
+    }));
+    optWrap.innerHTML = RATES.map(r => `
+      <button class="opt" data-rid="${r.id}">
+        <div class="nm">${r.nm}</div><div class="ds">${r.ds}</div>
+        <div class="pr">${r.pr === 0 ? 'FREE' : 'R' + r.pr}</div>
+      </button>`).join('');
+  } catch (e) {
+    optWrap.innerHTML = '<p class="empty">Rates could not load. Refresh the page, or message us and we will book you in.</p>';
+    showErr('We could not reach the booking system.');
+  }
+}
 
 optWrap.addEventListener('click', e => {
   const b = e.target.closest('[data-rid]'); if(!b) return;
@@ -833,6 +886,8 @@ optWrap.addEventListener('click', e => {
   document.getElementById('guestFlag').classList.toggle('show', !!S.rate.ht);
   paint();
 });
+
+/* ------------------------------------------------ step 2: date and slots */
 
 let view = new Date(); view.setDate(1);
 const cal = document.getElementById('cal'), calLabel = document.getElementById('calLabel');
@@ -846,37 +901,60 @@ function drawCal(){
   for(let i=0;i<start;i++) h += '<div></div>';
   for(let d=1; d<=days; d++){
     const dt = new Date(y,m,d), closed = dt.getDay()===1, past = dt<today;
-    const sel = S.date && dt.toDateString()===S.date.toDateString();
-    h += `<button ${past||closed?'disabled':''} class="${closed?'closed':''} ${sel?'sel':''}" data-d="${dt.toISOString()}">${d}</button>`;
+    const sel = S.date === ymd(dt);
+    h += `<button ${past||closed?'disabled':''} class="${closed?'closed':''} ${sel?'sel':''}" data-d="${ymd(dt)}">${d}</button>`;
   }
   cal.innerHTML = h;
 }
 cal.addEventListener('click', e => {
   const b = e.target.closest('button[data-d]'); if(!b || b.disabled) return;
-  S.date = new Date(b.dataset.d); S.slot = null; drawCal(); drawSlots(); paint();
+  S.date = b.dataset.d;                       // plain YYYY-MM-DD, no timezone slide
+  S.slot = null; S.hour = null; S.slotLeft = null;
+  drawCal(); loadSlots(); paint();
 });
 document.getElementById('calPrev').onclick = () => { view.setMonth(view.getMonth()-1); drawCal(); };
 document.getElementById('calNext').onclick = () => { view.setMonth(view.getMonth()+1); drawCal(); };
 
-const slotWrap = document.getElementById('slotWrap'), slots = document.getElementById('slots');
-function drawSlots(){
+const slotWrap = document.getElementById('slotWrap'),
+      slots    = document.getElementById('slots'),
+      slotMsg  = document.getElementById('slotMsg');
+
+let availReq = 0;                              // guards against out-of-order replies
+async function loadSlots(){
   if(!S.date){ slotWrap.style.display='none'; return; }
   slotWrap.style.display='block';
-  const seed = S.date.getDate() + S.date.getMonth()*7;
-  let h = '';
-  for(let hr=8; hr<=16; hr++){
-    const left = (seed*hr*13) % (SLOT_CAP+1), t = String(hr).padStart(2,'0')+':00';
-    h += `<button class="slot ${S.slot===t?'sel':''}" data-t="${t}" data-left="${left}" ${left===0?'disabled':''}>
-            <b>${t}</b><span>${left===0?'Full':left+' of '+SLOT_CAP+' free'}</span></button>`;
+  const mine = ++availReq;
+  slots.innerHTML = '';
+  slotMsg.textContent = 'Checking availability…';
+  try {
+    const data = await api(`/api/availability?date=${S.date}`);
+    if(mine !== availReq) return;
+    if(!data.open || !data.slots.length){
+      slotMsg.textContent = 'The park is closed on this day — pick another.';
+      slots.innerHTML = '';
+      return;
+    }
+    SLOT_CAP = data.slots[0].capacity || SLOT_CAP;
+    slotMsg.textContent = `Each one-hour slot takes ${SLOT_CAP} riders.`;
+    slots.innerHTML = data.slots.map(s => `
+      <button class="slot ${S.hour===s.hour?'sel':''}" data-h="${s.hour}" data-left="${s.free}" ${s.free===0?'disabled':''}>
+        <b>${s.label}</b><span>${s.free===0 ? 'Full' : s.free + ' of ' + s.capacity + ' free'}</span></button>`).join('');
+    showErr('');
+  } catch (e) {
+    if(mine !== availReq) return;
+    slotMsg.textContent = 'Times could not load — please try again.';
+    showErr('We could not load the times for that day.');
   }
-  slots.innerHTML = h;
 }
 slots.addEventListener('click', e => {
   const b = e.target.closest('.slot'); if(!b || b.disabled) return;
-  S.slot = b.dataset.t; S.slotLeft = +b.dataset.left;
-  if(S.riders > S.slotLeft) S.riders = S.slotLeft;
-  drawSlots(); syncCounts(); paint();
+  S.hour = Number(b.dataset.h); S.slot = hhmm(S.hour); S.slotLeft = Number(b.dataset.left);
+  if(S.riders > S.slotLeft) S.riders = Math.max(1, S.slotLeft);
+  slots.querySelectorAll('.slot').forEach(o => o.classList.toggle('sel', o === b));
+  syncCounts(); paint();
 });
+
+/* ------------------------------------------------ step 3: riders and gear */
 
 function syncCounts(){
   document.getElementById('cRiders').textContent = S.riders;
@@ -901,21 +979,22 @@ document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
 ['fn','ph','em','ec'].forEach(id => document.getElementById(id).addEventListener('input', paint));
 document.getElementById('agree').addEventListener('change', paint);
 
+/* ------------------------------------------------------------- summary */
+
 function lines(){
   if(!S.rate) return [];
   const L = [];
   L.push(['Rider type', S.rate.nm]);
-  if(S.date) L.push(['Date', S.date.toLocaleDateString('en-ZA',{weekday:'short',day:'numeric',month:'short'})]);
-  if(S.slot) L.push(['Slot', S.slot + ' – ' + String(+S.slot.slice(0,2)+1).padStart(2,'0') + ':00']);
+  if(S.date) L.push(['Date', dateObj().toLocaleDateString('en-ZA',{weekday:'short',day:'numeric',month:'short'})]);
+  if(S.slot) L.push(['Slot', S.slot + ' – ' + hhmm(S.hour + 1)]);
   L.push(['Riders', S.riders + ' × ' + ZAR(S.rate.pr)]);
-  if(S.boards) L.push(['Board rental', S.boards + ' × ' + (S.rate.member ? 'Free' : 'R'+BOARD)]);
+  if(S.boards) L.push(['Board rental', S.boards + ' × R' + BOARD]);
   if(S.passes) L.push(['Day passes', S.passes + ' × R' + PASS]);
   return L;
 }
 function total(){
   if(!S.rate) return 0;
-  const boards = S.rate.member ? 0 : S.boards * BOARD;
-  return S.rate.pr * S.riders + boards + S.passes * PASS;
+  return S.rate.pr * S.riders + S.boards * BOARD + S.passes * PASS;
 }
 function paint(){
   const body = document.getElementById('sumBody');
@@ -926,11 +1005,12 @@ function paint(){
   document.getElementById('sumTotal').textContent = ZAR(total()) === 'Free' ? 'R0' : ZAR(total());
   document.getElementById('mTotal').textContent  = ZAR(total()) === 'Free' ? 'R0' : ZAR(total());
   document.getElementById('mLabel').textContent  = S.rate ? S.rate.nm + (S.slot?' · '+S.slot:'') : 'No slot picked';
-  const ok = {1:!!S.rate, 2:!!(S.date&&S.slot), 3:true,
+  const ok = {1:!!S.rate, 2:!!(S.date && S.slot), 3:true,
     4:['fn','ph','em','ec'].every(i=>document.getElementById(i).value.trim()) && document.getElementById('agree').checked}[S.step];
-  document.getElementById('next').disabled = !ok;
-  document.getElementById('back').disabled = S.step===1;
-  document.querySelector('#next span').textContent = S.step===4 ? 'Pay & Confirm →' : 'Continue →';
+  document.getElementById('next').disabled = !ok || S.busy;
+  document.getElementById('back').disabled = S.step===1 || S.busy;
+  document.querySelector('#next span').textContent =
+    S.step===4 ? (S.busy ? 'Holding your slot…' : 'Pay & Confirm →') : 'Continue →';
 }
 function go(n){
   S.step = n;
@@ -939,28 +1019,129 @@ function go(n){
     const i = +p.dataset.pip; p.classList.toggle('on', i===n); p.classList.toggle('done', i<n);
   });
   document.getElementById('foot').style.display = n===5 ? 'none' : 'flex';
-  if(n===2){ drawCal(); drawSlots(); }
+  if(n===2){ drawCal(); if(S.date && !slots.children.length) loadSlots(); }
   if(n===3) syncCounts();
   paint();
 }
-document.getElementById('next').onclick = () => {
-  if(S.step===4){
-    document.getElementById('bookRef').textContent = 'TR-' + Math.floor(10000+Math.random()*89999);
-    const end = String(+S.slot.slice(0,2)+1).padStart(2,'0') + ':00';
-    document.getElementById('confirmLine').textContent =
-      `${S.riders} rider${S.riders>1?'s':''} (${S.rate.nm}) on ${S.date.toLocaleDateString('en-ZA',{weekday:'long',day:'numeric',month:'long'})}, ${S.slot}–${end}. `
-      + (S.rate.ht ? 'Pending approval in the Home Towers group. ' : '')
-      + 'Confirmation and the indemnity form are on the way to your inbox.';
-    go(5); document.getElementById('book').scrollIntoView({behavior:'smooth'}); return;
-  }
-  go(S.step+1);
+
+/* --------------------------------------------------- step 4: create booking */
+
+/* The API speaks in short codes; customers should not have to. */
+const FRIENDLY = {
+  'server error':        'Something went wrong on our side. Please try again in a moment, or message us and we will book you in.',
+  'slot full':           'That slot filled up while you were booking. Pick another time.',
+  'park closed that day':'The park is closed on that day — pick another date.',
+  'unknown rate':        'That rider type is no longer available. Pick your rider type again.'
 };
+
+function minorFromDob(dob){
+  if(!dob) return false;
+  const b = new Date(dob + 'T12:00:00');
+  if(isNaN(b.getTime())) return false;
+  const n = new Date();
+  let age = n.getFullYear() - b.getFullYear();
+  const m = n.getMonth() - b.getMonth();
+  if(m < 0 || (m === 0 && n.getDate() < b.getDate())) age--;
+  return age < 18;
+}
+
+async function submitBooking(){
+  if(S.busy) return;
+  S.busy = true; showErr(''); paint();
+  const val = id => document.getElementById(id).value.trim();
+  try {
+    const res = await api('/api/bookings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        date: S.date,
+        hour: S.hour,
+        rateId: S.rate.id,
+        riders: S.riders,
+        boards: S.boards,
+        dayPasses: S.passes,
+        name: val('fn'),
+        email: val('em'),
+        phone: val('ph'),
+        dob: val('dob') || null,
+        emergency: val('ec'),
+        experience: document.getElementById('ex').value,
+        notes: val('nt') || null,
+        minor: minorFromDob(val('dob'))
+      })
+    });
+    /* The seat is held for the next few minutes; checkout takes it from here. */
+    location.href = res.redirectUrl;
+  } catch (e) {
+    S.busy = false;
+    if(e.status === 409){
+      showErr('That slot filled up while you were booking. Pick another time.');
+      await loadSlots();
+      go(2);
+    } else {
+      showErr(FRIENDLY[e.data && e.data.error] ||
+              'Something went wrong creating your booking. Please try again, or message us and we will book you in.');
+    }
+    paint();
+  }
+}
+
+document.getElementById('next').onclick = () => { if(S.step===4) submitBooking(); else go(S.step+1); };
 document.getElementById('back').onclick = () => go(Math.max(1, S.step-1));
+
+/* ------------------------------------- step 5: coming back from checkout */
+
+async function showReturn(){
+  const q = new URLSearchParams(location.search);
+  const booked = q.get('booked'), cancelled = q.get('cancelled');
+  const clean = () => history.replaceState({}, '', location.pathname + '#book');
+
+  if(cancelled && !booked){
+    showErr('Payment was cancelled, so the slot was released. Pick a time to try again.');
+    clean();
+    document.getElementById('book').scrollIntoView({behavior:'smooth'});
+    return;
+  }
+  if(!booked) return;
+
+  document.getElementById('bookRef').textContent = booked;
+  const line = document.getElementById('confirmLine');
+  const head = document.querySelector('.panel-step[data-step="5"] h3');
+  line.textContent = 'Fetching your booking…';
+  go(5);
+  document.getElementById('book').scrollIntoView({behavior:'smooth'});
+
+  try {
+    const b = await api('/api/bookings/' + encodeURIComponent(booked));
+    const when = new Date(b.slot_date + 'T12:00:00')
+      .toLocaleDateString('en-ZA',{weekday:'long',day:'numeric',month:'long'});
+    const pending  = b.status === 'awaiting_approval';
+    const unpaid   = b.status === 'awaiting_payment';
+    head.textContent = pending ? 'Slot held — pending approval'
+                     : unpaid  ? 'Waiting on payment'
+                               : "You're on the water";
+    line.textContent =
+      `${b.riders} rider${b.riders>1?'s':''} on ${when}, ${hhmm(b.slot_hour)}–${hhmm(b.slot_hour+1)}. `
+      + (pending ? 'Your host still needs a thumbs up in the Home Towers group before this is confirmed. ' : '')
+      + (unpaid  ? 'We have not seen the payment yet — if you did pay, give it a minute and refresh.'
+                 : 'Confirmation and the indemnity form are on their way to your inbox.');
+  } catch (e) {
+    head.textContent = 'Booking received';
+    line.textContent = 'We could not load that reference just now. Check your email for the confirmation, or get in touch and we will sort it out.';
+  }
+  clean();
+}
+
+/* --------------------------------------------------------------- boot */
+
 const nav = document.getElementById('nav');
 const syncNav = () => nav.classList.toggle('stuck', scrollY > 40);
 addEventListener('scroll', syncNav, {passive:true});
 syncNav();
+
 drawCal(); syncCounts(); paint();
+loadRates();
+showReturn();
 </script>
 </body>
 </html>

@@ -12,7 +12,7 @@ not_found_handling = "404-page"
 [[d1_databases]]
 binding = "DB"
 database_name = "theropes"
-database_id = "REPLACE_AFTER_CREATE"   # wrangler d1 create theropes
+database_id = "05533b21-5ffa-4dd0-8ecd-d26be565d2d3"
 
 # One object per time slot — serialises capacity so a slot can't oversell
 [[durable_objects.bindings]]

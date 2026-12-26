@@ -178,8 +178,8 @@ export default {
         }
         return json({ error: 'not found' }, 404);
       } catch (e) {
-        console.error(e);
-        return json({ error: 'server error', message: String(e) }, 500);
+        console.error(e);                 // detail belongs in the logs, not the response
+        return json({ error: 'server error' }, 500);
       }
     }
 

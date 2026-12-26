@@ -16,7 +16,7 @@ export const confirmationHtml = b => `
     <p style="color:#938689">${b.riders} rider(s) on ${b.slot_date} at
       ${String(b.slot_hour).padStart(2, '0')}:00.</p>
     ${b.status === 'awaiting_approval'
-      ? '<p style="color:#938689">Pending approval in the Home Towers group — we\\'ll confirm shortly.</p>'
+      ? '<p style="color:#938689">Pending approval in the Home Towers group — we\'ll confirm shortly.</p>'
       : ''}
     <p style="color:#938689">Your indemnity form is on its way in a separate email.
       Please sign it before you arrive.</p>
