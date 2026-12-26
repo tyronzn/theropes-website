@@ -104,10 +104,16 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
    `legal.html` into `public/brand.css`. Three copies now, not two.
 8. **The waiver text lives in two places** — inline in `index.html#waiver` and
    again on `legal.html`. Change one and the other goes stale. Pick one home.
-9. **Policy gaps.** `legal.html` only states what the site already published.
-   Still unwritten, and Tyron's call: customer-initiated cancellation and
-   refunds, no-shows and lateness, a minimum riding age, alcohol and conduct,
-   and data retention periods under POPIA.
+9. **Policy gaps.** `legal.html` otherwise states only what the site already
+   published. Still unwritten, and Tyron's call: a minimum riding age, alcohol
+   and conduct, and data retention periods under POPIA.
+
+   Cancellation **is** now written (`legal.html#cancellations`), to Tyron's
+   rules: 24 hours' notice to move or refund, inside that a move only, no-show
+   forfeits, late riders get what is left of the hour. One line there he did
+   not explicitly choose — an unapproved Home Towers guest booking is refunded
+   in full — because the decline path in the admin view takes money and then
+   cancels, and nothing else would be fair. Worth confirming with him.
 
 ## Conventions
 
