@@ -1,0 +1,12 @@
+{
+  "name": "theropes-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init": "wrangler d1 execute theropes --remote --file=./schema.sql",
+    "db:init:local": "wrangler d1 execute theropes --local --file=./schema.sql"
+  },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}

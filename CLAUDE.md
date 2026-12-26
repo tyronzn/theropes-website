@@ -1,0 +1,105 @@
+# The Ropes — project context
+
+Marketing site + booking system for **The Ropes Cable Wake Park**, situated at
+Ballito Lakes, KwaZulu-Natal. Owner: Tyron van Greunen. Runs on Cloudflare
+Workers with static assets, D1 and Durable Objects.
+
+Live: https://theropes.co.za · Worker: `theropes` · Instagram: @theropes.co
+
+---
+
+## Brand — do not drift from this
+
+Colours were sampled from the park's own printed signage and the Illustrator
+logo file. They are exact; don't "improve" them.
+
+| Token | Value | Use |
+|---|---|---|
+| `--ink` | `#0F0F0F` | page ground |
+| `--ink-2` | `#181818` | alternating sections |
+| `--blush` | `#E8C8C8` | **the brand colour** — text, rules, CTAs |
+| `--blush-2` | `#C6B5B5` | logo artwork fill, secondary |
+| `--mute` | `#938689` | body copy |
+
+- **Monochrome only.** There is no accent colour. Don't add one.
+- Display type: **Barlow Condensed** 800, often italic. Body: **Archivo**.
+- The signature device is a **skewed parallelogram banner** (`skewX(-11deg)`,
+  blush fill, black italic knockout). Headings and buttons both use it.
+- The wordmark is real vector traced from the owner's Illustrator file, inlined
+  as an SVG `<symbol id="wordmark">` in `index.html` and as
+  `public/the-ropes-logo.svg`. Never substitute a font for it.
+- `public/the-ropes-film.mp4` is the brand film: white line art on black, so it
+  is composited with `mix-blend-mode: screen`. Keep that.
+- The nav wordmark is hidden until the page scrolls (`header.nav.stuck`) so it
+  doesn't double up with the large hero wordmark.
+
+## Business rules
+
+- **4 riders per one-hour slot.** Capacity is enforced in the `Slot` Durable
+  Object, not in D1 — two simultaneous checkouts on the last seat must not both
+  succeed.
+- Public rates: General Public R250, Home Towers Adult Guest R200, Home Towers
+  Guest Child R150. Board rental R50, non-rider day pass R50.
+- **Home Towers member rates are deliberately NOT on the public site.** They
+  live in `rate` with `public=0`. Don't surface them.
+- Home Towers *guest* bookings need 24 hours' notice and approval in the Home
+  Towers group → booking lands in `awaiting_approval`, not `confirmed`.
+- Closed Mondays (`CLOSED_WEEKDAY=1`). Slots run 08:00–16:00.
+- Every participant signs the Liability Waiver & Indemnity Form before riding.
+  Under-18s need a parent/guardian signature too (`minor` flag → second
+  DocuSign signer).
+
+## Architecture
+
+```
+public/          static site (index.html, gallery.html, film, logo)
+src/index.js     Worker entry: API router + asset fallthrough + cron sweep
+src/slot.js      Durable Object — one per slot, owns capacity and holds
+src/bookings …   booking lifecycle lives in index.js for now
+src/payments/    provider adapters behind one interface
+src/docusign.js  JWT grant auth + envelope creation + Connect webhook parsing
+src/email.js     Resend
+schema.sql       D1 tables and seed rates
+```
+
+Booking states: `awaiting_payment → paid → confirmed | awaiting_approval`,
+plus `expired` (hold lapsed, swept by cron) and `cancelled`.
+
+A slot is **held for 10 minutes** while the customer pays, then released.
+
+## Payments — provider is undecided
+
+Tyron is choosing between **Yoco** and **Stripe**. Both adapters are written and
+expose the same four methods (`createCheckout`, `verifyWebhook`, `parseEvent`,
+`name`). Switching is one line in `wrangler.toml`:
+
+```toml
+PAYMENT_PROVIDER = "yoco"   # or "stripe"
+```
+
+Nothing outside `src/payments/` may know which is live. Keep it that way.
+
+## What still needs doing
+
+1. **Wire the front-end booking widget to the API.** `index.html` still runs the
+   client-side prototype with seeded fake availability. Point it at
+   `/api/availability`, `/api/bookings`, then redirect to `redirectUrl`.
+2. **Create the D1 database** and paste the id into `wrangler.toml`.
+3. **Set the secrets** (see README) — none are committed.
+4. **DocuSign template.** The waiver PDF needs uploading as a template with tab
+   labels: `booking_ref`, `session_slot`, `riders`, `phone`, `dob`,
+   `emergency_contact`, and roles `Participant` / `ParentGuardian`.
+5. **Gallery.** `public/gallery.html` links out to Instagram and holds the line
+   art. A live feed needs the Instagram Basic Display API (long-lived token,
+   refreshed ~every 60 days) — cache responses in KV, don't call it per request.
+6. **Admin view** — approve Home Towers guest bookings, open/close days
+   (`closure` table), see the day's riders. Nothing exists yet.
+7. Consider extracting the shared CSS out of `index.html` and `gallery.html`
+   into `public/brand.css`.
+
+## Conventions
+
+- Plain ES modules, no build step, no framework. Keep it that way unless there's
+  a real reason.
+- No secrets in the repo. `wrangler secret put` only.
+- South African spelling and ZAR throughout. Prices are stored in **cents**.

@@ -1,0 +1,44 @@
+name = "theropes"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "404-page"
+
+# Booking data
+[[d1_databases]]
+binding = "DB"
+database_name = "theropes"
+database_id = "REPLACE_AFTER_CREATE"   # wrangler d1 create theropes
+
+# One object per time slot — serialises capacity so a slot can't oversell
+[[durable_objects.bindings]]
+name = "SLOT"
+class_name = "Slot"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Slot"]
+
+[vars]
+PARK_NAME = "The Ropes Cable Wake Park"
+PARK_TIMEZONE = "Africa/Johannesburg"
+SLOT_CAPACITY = "4"
+SLOT_MINUTES = "60"
+HOLD_MINUTES = "10"          # how long a slot is held while paying
+CLOSED_WEEKDAY = "1"         # Monday
+OPEN_HOUR = "8"
+LAST_SLOT_HOUR = "16"
+PAYMENT_PROVIDER = "yoco"    # "yoco" | "stripe" — swap freely, see src/payments
+PUBLIC_ORIGIN = "https://theropes.co.za"
+
+# Secrets — set with `wrangler secret put <NAME>`, never commit:
+#   YOCO_SECRET_KEY          YOCO_WEBHOOK_SECRET
+#   STRIPE_SECRET_KEY        STRIPE_WEBHOOK_SECRET
+#   DOCUSIGN_INTEGRATION_KEY DOCUSIGN_USER_ID
+#   DOCUSIGN_ACCOUNT_ID      DOCUSIGN_PRIVATE_KEY   DOCUSIGN_TEMPLATE_ID
+#   DOCUSIGN_BASE_URI        DOCUSIGN_WEBHOOK_SECRET
+#   RESEND_API_KEY
