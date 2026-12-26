@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>The Ropes — Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800&family=Archivo:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Brand tokens are the site's, sampled from the signage. Monochrome only —
+   state is carried by weight, rule and opacity, never by a second colour. */
+:root{
+  --ink:#0F0F0F; --ink-2:#181818; --ink-3:#202020; --ink-4:#292929;
+  --blush:#E8C8C8; --blush-2:#C6B5B5; --mute:#938689;
+  --hair:rgba(232,200,200,.20); --hair-2:rgba(232,200,200,.40);
+  --f-cond:'Barlow Condensed','Oswald',Impact,sans-serif;
+  --f-body:'Archivo',system-ui,-apple-system,sans-serif;
+  --r-sm:6px; --r-md:12px; --r-lg:18px;
+}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--blush);font-family:var(--f-body);font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+img,svg{display:block;max-width:100%}
+button,input,select,textarea{font:inherit;color:inherit}
+h1,h2,h3{font-family:var(--f-cond);font-weight:800;line-height:.95;margin:0;text-transform:uppercase;color:var(--blush)}
+.wrap{max-width:1100px;margin:0 auto;padding:0 clamp(16px,4vw,40px)}
+
+/* the signature skewed banner */
+.banner{display:inline-block;background:var(--blush);transform:skewX(-11deg);padding:6px 22px}
+.banner>*{display:block;transform:skewX(11deg);font-family:var(--f-cond);font-weight:800;font-style:italic;text-transform:uppercase;color:#000;font-size:clamp(22px,3.4vw,34px);line-height:1.05;white-space:nowrap}
+
+.btn{display:inline-block;border:none;background:var(--blush);transform:skewX(-11deg);padding:9px 20px;cursor:pointer;transition:.15s}
+.btn>span{display:block;transform:skewX(11deg);font-family:var(--f-cond);font-weight:800;font-style:italic;text-transform:uppercase;color:#000;font-size:16px;letter-spacing:.01em}
+.btn:hover:not(:disabled){background:#fff}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+.btn.ghost{background:transparent;border:1px solid var(--hair-2)}
+.btn.ghost>span{color:var(--blush)}
+.btn.ghost:hover:not(:disabled){background:rgba(232,200,200,.1)}
+.btn.sm{padding:6px 14px}.btn.sm>span{font-size:13.5px}
+
+header.bar{border-bottom:1px solid var(--hair);background:var(--ink-2);position:sticky;top:0;z-index:5}
+header.bar .inner{display:flex;align-items:center;gap:20px;padding:14px 0}
+header.bar .logo{height:30px;opacity:.9}
+header.bar .sp{flex:1}
+.tabs{display:flex;gap:8px;border-bottom:1px solid var(--hair);margin:26px 0 24px;flex-wrap:wrap}
+.tab{background:none;border:none;border-bottom:2px solid transparent;padding:9px 2px;margin-right:18px;cursor:pointer;font-family:var(--f-cond);font-weight:800;text-transform:uppercase;font-size:18px;color:var(--mute);letter-spacing:.02em}
+.tab.on{color:var(--blush);border-bottom-color:var(--blush)}
+.tab .n{font-family:var(--f-body);font-size:11px;font-weight:700;background:var(--blush);color:#000;border-radius:999px;padding:1px 7px;margin-left:7px;vertical-align:2px}
+
+.card{background:var(--ink-2);border:1px solid var(--hair);border-radius:var(--r-md);padding:18px 20px;margin-bottom:12px}
+.card.pad{padding:clamp(22px,4vw,34px)}
+.row{display:flex;align-items:flex-start;gap:18px;flex-wrap:wrap}
+.row .sp{flex:1}
+.who{font-family:var(--f-cond);font-weight:800;text-transform:uppercase;font-size:21px;line-height:1.05}
+.meta{font-size:13px;color:var(--mute)}
+.meta b{color:var(--blush-2);font-weight:600}
+.ref{font-family:var(--f-cond);font-weight:800;font-size:15px;color:var(--blush-2);letter-spacing:.04em}
+.tag{display:inline-block;border:1px solid var(--hair-2);border-radius:999px;padding:1px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--blush-2);margin-right:6px}
+.tag.solid{background:var(--blush);color:#000;border-color:var(--blush);font-weight:700}
+.tag.faint{opacity:.55}
+.lbl{font-family:var(--f-body);font-size:11px;letter-spacing:.2em;text-transform:uppercase;font-weight:600;color:var(--mute);margin-bottom:7px}
+input[type=password],input[type=date],input[type=text]{width:100%;background:var(--ink-3);border:1px solid var(--hair);border-radius:var(--r-sm);padding:11px 13px;color:var(--blush)}
+input:focus{outline:none;border-color:var(--blush)}
+.empty{color:var(--mute);font-style:italic;font-size:14px;margin:0}
+.flag{border:1px solid var(--hair-2);border-radius:var(--r-md);padding:12px 15px;font-size:13.5px;color:var(--blush-2);margin-bottom:14px;display:none}
+.flag.show{display:block}
+.flag b{color:var(--blush)}
+.slot-h{font-family:var(--f-cond);font-weight:800;font-size:17px;text-transform:uppercase;color:var(--blush);border-bottom:1px solid var(--hair);padding-bottom:6px;margin:22px 0 10px;letter-spacing:.04em}
+.totals{display:flex;gap:28px;flex-wrap:wrap;margin-top:18px;padding-top:16px;border-top:2px solid var(--hair)}
+.totals div b{display:block;font-family:var(--f-cond);font-weight:800;font-size:28px;line-height:1}
+.totals div span{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--mute)}
+.login{min-height:100vh;display:grid;place-items:center;padding:24px}
+.login .box{width:100%;max-width:370px}
+.login img{height:52px;margin:0 auto 26px;opacity:.9}
+.hide{display:none}
+@media(max-width:620px){.row{gap:12px}.tab{margin-right:12px;font-size:16px}}
+</style>
+</head>
+<body>
+
+<!-- ===== LOGIN ===== -->
+<div class="login" id="login">
+  <div class="box">
+    <img src="/the-ropes-logo.svg" alt="The Ropes">
+    <div class="card pad">
+      <div class="banner" style="margin-bottom:20px"><span>Admin</span></div>
+      <div class="flag" id="loginErr"></div>
+      <div class="lbl">Password</div>
+      <input type="password" id="pw" autocomplete="current-password" placeholder="••••••••">
+      <div style="margin-top:18px"><button class="btn" id="signin"><span>Sign in →</span></button></div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== DASHBOARD ===== -->
+<div id="app" class="hide">
+  <header class="bar">
+    <div class="wrap inner">
+      <img class="logo" src="/the-ropes-logo.svg" alt="The Ropes">
+      <div class="sp"></div>
+      <button class="btn ghost sm" id="logout"><span>Sign out</span></button>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="tabs">
+      <button class="tab on" data-tab="pending">Approvals <span class="n hide" id="pendCount">0</span></button>
+      <button class="tab" data-tab="day">The Day</button>
+      <button class="tab" data-tab="closures">Closed Days</button>
+    </div>
+
+    <div class="flag" id="err"></div>
+
+    <!-- approvals -->
+    <section id="t-pending">
+      <p class="empty" id="pendEmpty">Loading…</p>
+      <div id="pendList"></div>
+    </section>
+
+    <!-- the day -->
+    <section id="t-day" class="hide">
+      <div class="card">
+        <div class="row" style="align-items:flex-end">
+          <div style="min-width:190px"><div class="lbl">Date</div><input type="date" id="dayDate"></div>
+          <div class="sp"></div>
+          <button class="btn ghost sm" id="closeDay"><span>Close this day</span></button>
+        </div>
+      </div>
+      <div id="dayBody"></div>
+    </section>
+
+    <!-- closures -->
+    <section id="t-closures" class="hide">
+      <div class="card">
+        <div class="row" style="align-items:flex-end">
+          <div style="min-width:170px"><div class="lbl">Day</div><input type="date" id="clDay"></div>
+          <div style="flex:1;min-width:200px"><div class="lbl">Reason</div><input type="text" id="clReason" placeholder="Maintenance, feature rebuild, weather"></div>
+          <button class="btn sm" id="clAdd"><span>Close it</span></button>
+        </div>
+        <p class="meta" style="margin:12px 0 0">Mondays are already closed every week. These are the extra days on top.</p>
+      </div>
+      <div id="clList"></div>
+    </section>
+  </div>
+  <div style="height:60px"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const ZAR = c => 'R' + (c / 100).toLocaleString('en-ZA', {maximumFractionDigits: 0});
+const hhmm = h => String(h).padStart(2, '0') + ':00';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const longDate = s => new Date(s + 'T12:00:00')
+  .toLocaleDateString('en-ZA', {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+
+function flag(el, msg){ el.innerHTML = msg ? '<b>' + esc(msg) + '</b>' : ''; el.classList.toggle('show', !!msg); }
+
+/** Any 401 means the session lapsed — drop straight back to the password. */
+async function api(path, opts){
+  const r = await fetch(path, {credentials:'same-origin', ...opts});
+  if(r.status === 401){ showLogin(); throw new Error('signed out'); }
+  let data = {};
+  try { data = await r.json(); } catch(_) {}
+  if(!r.ok) throw new Error(data.error || ('Request failed (' + r.status + ')'));
+  return data;
+}
+
+/* ------------------------------------------------------------------ login */
+
+function showLogin(){ $('app').classList.add('hide'); $('login').classList.remove('hide'); }
+function showApp(){ $('login').classList.add('hide'); $('app').classList.remove('hide'); loadPending(); }
+
+async function signin(){
+  flag($('loginErr'), '');
+  $('signin').disabled = true;
+  try {
+    const r = await fetch('/api/admin/login', {
+      method:'POST', credentials:'same-origin',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({password: $('pw').value})
+    });
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok){
+      flag($('loginErr'), r.status === 429
+        ? 'Too many attempts. Wait a quarter of an hour and try again.'
+        : 'That password is not right.');
+      return;
+    }
+    $('pw').value = '';
+    showApp();
+  } catch(e){
+    flag($('loginErr'), 'Could not reach the server.');
+  } finally {
+    $('signin').disabled = false;
+  }
+}
+$('signin').onclick = signin;
+$('pw').addEventListener('keydown', e => { if(e.key === 'Enter') signin(); });
+$('logout').onclick = async () => {
+  await fetch('/api/admin/logout', {method:'POST', credentials:'same-origin'});
+  showLogin();
+};
+
+/* ------------------------------------------------------------------- tabs */
+
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
+  ['pending','day','closures'].forEach(k => $('t-' + k).classList.toggle('hide', k !== t.dataset.tab));
+  flag($('err'), '');
+  if(t.dataset.tab === 'pending')  loadPending();
+  if(t.dataset.tab === 'day')      loadDay();
+  if(t.dataset.tab === 'closures') loadClosures();
+});
+
+/* --------------------------------------------------------------- approvals */
+
+function bookingTags(b){
+  let t = '';
+  if(b.minor) t += '<span class="tag solid">Under 18</span>';
+  if(b.boards)     t += '<span class="tag">' + b.boards + ' board' + (b.boards>1?'s':'') + '</span>';
+  if(b.day_passes) t += '<span class="tag">' + b.day_passes + ' day pass' + (b.day_passes>1?'es':'') + '</span>';
+  t += '<span class="tag faint">Indemnity: ' + esc(b.indemnity_status || 'none') + '</span>';
+  return t;
+}
+
+async function loadPending(){
+  try {
+    const { bookings } = await api('/api/admin/pending');
+    $('pendCount').textContent = bookings.length;
+    $('pendCount').classList.toggle('hide', bookings.length === 0);
+    $('pendEmpty').textContent = bookings.length ? '' : 'Nothing waiting on approval.';
+    $('pendEmpty').classList.toggle('hide', bookings.length > 0);
+    $('pendList').innerHTML = bookings.map(b => `
+      <div class="card" data-id="${esc(b.id)}">
+        <div class="row">
+          <div style="flex:1;min-width:230px">
+            <div class="who">${esc(b.name)}</div>
+            <div class="meta"><span class="ref">${esc(b.id)}</span> · ${esc(b.rate_label)} · ${b.riders} rider${b.riders>1?'s':''} · ${ZAR(b.amount_cents)}</div>
+            <div class="meta" style="margin-top:4px"><b>${longDate(b.slot_date)}</b> at ${hhmm(b.slot_hour)}</div>
+            <div class="meta">${esc(b.email)} · ${esc(b.phone)}</div>
+            ${b.notes ? '<div class="meta" style="margin-top:6px">“' + esc(b.notes) + '”</div>' : ''}
+            <div style="margin-top:10px">${bookingTags(b)}</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:flex-start">
+            <button class="btn sm" data-act="approve"><span>Approve</span></button>
+            <button class="btn ghost sm" data-act="decline"><span>Decline</span></button>
+          </div>
+        </div>
+      </div>`).join('');
+  } catch(e){ flag($('err'), e.message); }
+}
+
+$('pendList').addEventListener('click', async e => {
+  const btn = e.target.closest('[data-act]'); if(!btn) return;
+  const card = btn.closest('[data-id]'), id = card.dataset.id, act = btn.dataset.act;
+  if(act === 'decline' && !confirm('Decline ' + id + '? The seat goes back to the pool.')) return;
+  card.querySelectorAll('button').forEach(b => b.disabled = true);
+  try {
+    await api('/api/admin/bookings/' + encodeURIComponent(id) + '/' + act, {method:'POST'});
+    await loadPending();
+  } catch(err){
+    flag($('err'), err.message);
+    card.querySelectorAll('button').forEach(b => b.disabled = false);
+  }
+});
+
+/* ------------------------------------------------------------------- day */
+
+async function loadDay(){
+  if(!$('dayDate').value) $('dayDate').value = ymd(new Date());
+  const date = $('dayDate').value;
+  $('dayBody').innerHTML = '<p class="empty">Loading…</p>';
+  try {
+    const d = await api('/api/admin/day?date=' + date);
+    const shut = d.closed || d.weeklyClosed;
+    $('closeDay').querySelector('span').textContent = d.closed ? 'Re-open this day' : 'Close this day';
+    $('closeDay').disabled = !!d.weeklyClosed && !d.closed;
+
+    let h = '';
+    if(shut){
+      h += '<div class="card"><b>Park shut on this day.</b> <span class="meta">' +
+           (d.closed ? ('Closed' + (d.closed.reason ? ' — ' + esc(d.closed.reason) : '')) : 'Closed every Monday.') +
+           '</span></div>';
+    }
+    if(!d.bookings.length){
+      h += '<p class="empty">Nobody booked on ' + longDate(date) + '.</p>';
+    } else {
+      const byHour = {};
+      d.bookings.forEach(b => (byHour[b.slot_hour] = byHour[b.slot_hour] || []).push(b));
+      Object.keys(byHour).sort((a,b) => a-b).forEach(hr => {
+        const seats = byHour[hr].filter(b => b.status === 'confirmed').reduce((n,b) => n + b.riders, 0);
+        h += '<div class="slot-h">' + hhmm(+hr) + ' – ' + hhmm(+hr+1) + ' · ' + seats + ' riding</div>';
+        h += byHour[hr].map(b => `
+          <div class="card">
+            <div class="row">
+              <div style="flex:1;min-width:230px">
+                <div class="who">${esc(b.name)} <span class="tag" style="vertical-align:4px">${esc(b.status.replace(/_/g,' '))}</span></div>
+                <div class="meta"><span class="ref">${esc(b.id)}</span> · ${esc(b.rate_label)} · ${b.riders} rider${b.riders>1?'s':''} · ${ZAR(b.amount_cents)}</div>
+                <div class="meta">${esc(b.email)} · ${esc(b.phone)}</div>
+                ${b.emergency ? '<div class="meta">Emergency: ' + esc(b.emergency) + '</div>' : ''}
+                ${b.experience ? '<div class="meta">Experience: ' + esc(b.experience) + '</div>' : ''}
+                ${b.notes ? '<div class="meta" style="margin-top:6px">“' + esc(b.notes) + '”</div>' : ''}
+                <div style="margin-top:10px">${bookingTags(b)}</div>
+              </div>
+            </div>
+          </div>`).join('');
+      });
+      h += `<div class="totals">
+        <div><b>${d.totals.riders}</b><span>Riding</span></div>
+        <div><b>${d.totals.bookings}</b><span>Bookings</span></div>
+        <div><b>${ZAR(d.totals.takings_cents)}</b><span>Taken</span></div>
+      </div>`;
+    }
+    $('dayBody').innerHTML = h;
+  } catch(e){ $('dayBody').innerHTML = ''; flag($('err'), e.message); }
+}
+$('dayDate').addEventListener('change', loadDay);
+
+$('closeDay').onclick = async () => {
+  const date = $('dayDate').value; if(!date) return;
+  const reopening = $('closeDay').querySelector('span').textContent.startsWith('Re-open');
+  try {
+    if(reopening){
+      await api('/api/admin/closures?day=' + date, {method:'DELETE'});
+    } else {
+      const reason = prompt('Why is ' + longDate(date) + ' closed?', '') ?? '';
+      const r = await api('/api/admin/closures', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({day: date, reason})
+      });
+      if(r.existingBookings) flag($('err'),
+        r.existingBookings + ' booking(s) already sit on that day — they are untouched, cancel them yourself if the day is really off.');
+    }
+    loadDay();
+  } catch(e){ flag($('err'), e.message); }
+};
+
+/* --------------------------------------------------------------- closures */
+
+async function loadClosures(){
+  $('clList').innerHTML = '<p class="empty">Loading…</p>';
+  try {
+    const { closures } = await api('/api/admin/closures');
+    $('clList').innerHTML = closures.length
+      ? closures.map(c => `
+        <div class="card" data-day="${esc(c.day)}">
+          <div class="row" style="align-items:center">
+            <div style="flex:1">
+              <div class="who">${longDate(c.day)}</div>
+              <div class="meta">${c.reason ? esc(c.reason) : 'No reason given'}</div>
+            </div>
+            <button class="btn ghost sm" data-open><span>Re-open</span></button>
+          </div>
+        </div>`).join('')
+      : '<p class="empty">No extra closed days coming up.</p>';
+  } catch(e){ $('clList').innerHTML = ''; flag($('err'), e.message); }
+}
+
+$('clAdd').onclick = async () => {
+  const day = $('clDay').value;
+  if(!day){ flag($('err'), 'Pick a day to close.'); return; }
+  try {
+    const r = await api('/api/admin/closures', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({day, reason: $('clReason').value.trim()})
+    });
+    $('clDay').value = ''; $('clReason').value = '';
+    flag($('err'), r.existingBookings
+      ? r.existingBookings + ' booking(s) already sit on that day — they are untouched.'
+      : '');
+    loadClosures();
+  } catch(e){ flag($('err'), e.message); }
+};
+
+$('clList').addEventListener('click', async e => {
+  const btn = e.target.closest('[data-open]'); if(!btn) return;
+  const day = btn.closest('[data-day]').dataset.day;
+  try { await api('/api/admin/closures?day=' + day, {method:'DELETE'}); loadClosures(); }
+  catch(err){ flag($('err'), err.message); }
+});
+
+/* -------------------------------------------------------------------- boot */
+
+(async () => {
+  try { await api('/api/admin/session'); showApp(); }
+  catch(_) { showLogin(); }
+})();
+</script>
+</body>
+</html>

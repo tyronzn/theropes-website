@@ -27,6 +27,7 @@ None are committed. Set each with `npx wrangler secret put NAME`.
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | payments, if `PAYMENT_PROVIDER=stripe` |
 | `DOCUSIGN_INTEGRATION_KEY`, `DOCUSIGN_USER_ID`, `DOCUSIGN_ACCOUNT_ID`, `DOCUSIGN_PRIVATE_KEY`, `DOCUSIGN_TEMPLATE_ID`, `DOCUSIGN_BASE_URI` | indemnity forms |
 | `RESEND_API_KEY` | confirmation email |
+| `ADMIN_PASSWORD` | the admin view at `/admin` |
 
 DocuSign also needs a one-time consent grant — see the comment at the top of
 `src/docusign.js`.
@@ -42,7 +43,41 @@ DocuSign also needs a one-time consent grant — see the comment at the top of
 | POST | `/api/webhooks/payment` | Yoco/Stripe → marks paid, sends indemnity |
 | POST | `/api/webhooks/docusign` | DocuSign Connect → marks indemnity signed |
 
+Admin, all behind the session cookie:
+
+| Method | Path | Does |
+|---|---|---|
+| POST | `/api/admin/login` | password in, session cookie out |
+| POST | `/api/admin/logout` | clears the cookie |
+| GET | `/api/admin/pending` | Home Towers guest bookings awaiting approval |
+| POST | `/api/admin/bookings/:id/approve` | → `confirmed` |
+| POST | `/api/admin/bookings/:id/decline` | → `cancelled`, seat released |
+| GET | `/api/admin/day?date=` | every booking on a day, plus totals |
+| GET/POST/DELETE | `/api/admin/closures` | list, close and re-open days |
+
 A cron trigger sweeps holds that lapsed without payment.
+
+## Admin
+
+`/admin` — approve Home Towers guest bookings, close and re-open days, and see
+who is riding on any given day.
+
+```bash
+npx wrangler secret put ADMIN_PASSWORD     # make it long; it is the only key
+```
+
+There is no user table and no password hash stored anywhere. The session cookie
+carries its own expiry plus an HMAC of that expiry signed with the password
+itself, so changing the secret signs everyone out. Sessions last 12 hours.
+
+**Until `ADMIN_PASSWORD` is set, `/admin` and every `/api/admin/*` route
+return 404.** That is deliberate: a half-configured deploy is shut, not open.
+
+Ten wrong passwords from one IP inside fifteen minutes locks that IP out for
+the rest of the window — including the right password. The throttle reads the
+`event_log` table, so failed attempts are auditable.
+
+For local work, put `ADMIN_PASSWORD=...` in `.dev.vars` (gitignored).
 
 ## Rates
 

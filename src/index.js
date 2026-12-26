@@ -2,6 +2,7 @@ import { Slot } from './slot.js';
 import { provider } from './payments/index.js';
 import { sendIndemnity, parseConnectEvent } from './docusign.js';
 import { send, confirmationHtml } from './email.js';
+import { handleAdmin } from './admin.js';
 
 export { Slot };
 
@@ -165,6 +166,7 @@ export default {
 
     if (p.startsWith('/api/')) {
       try {
+        if (p.startsWith('/api/admin/')) return await handleAdmin(env, request, url);
         if (p === '/api/rates' && request.method === 'GET') return await getRates(env);
         if (p === '/api/availability' && request.method === 'GET') return await getAvailability(env, url);
         if (p === '/api/bookings' && request.method === 'POST') return await createBooking(env, request);
@@ -181,6 +183,15 @@ export default {
         console.error(e);                 // detail belongs in the logs, not the response
         return json({ error: 'server error' }, 500);
       }
+    }
+
+    // /admin is the same asset as /admin.html; the data behind it is what is
+    // gated, and it 404s outright when no ADMIN_PASSWORD is configured.
+    if (p === '/admin' || p === '/admin/' || p === '/admin.html') {
+      if (!env.ADMIN_PASSWORD) return new Response('Not found', { status: 404 });
+      // Ask the asset binding for the canonical path: requesting /admin.html
+      // would earn a 307 back to /admin and bounce between the two.
+      return env.ASSETS.fetch(new Request(new URL('/admin', request.url), request));
     }
 
     return env.ASSETS.fetch(request);

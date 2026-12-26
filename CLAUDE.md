@@ -57,6 +57,7 @@ src/index.js     Worker entry: API router + asset fallthrough + cron sweep
 src/slot.js      Durable Object — one per slot, owns capacity and holds
 src/bookings …   booking lifecycle lives in index.js for now
 src/payments/    provider adapters behind one interface
+src/admin.js     admin auth (password secret + signed cookie) and admin API
 src/docusign.js  JWT grant auth + envelope creation + Connect webhook parsing
 src/email.js     Resend
 schema.sql       D1 tables and seed rates
@@ -92,8 +93,12 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
 5. **Gallery.** `public/gallery.html` links out to Instagram and holds the line
    art. A live feed needs the Instagram Basic Display API (long-lived token,
    refreshed ~every 60 days) — cache responses in KV, don't call it per request.
-6. **Admin view** — approve Home Towers guest bookings, open/close days
-   (`closure` table), see the day's riders. Nothing exists yet.
+6. ~~**Admin view**~~ — built. `/admin`, served from `public/admin.html`,
+   gated by the `ADMIN_PASSWORD` secret; handlers in `src/admin.js`. Approves
+   and declines Home Towers guests, closes and re-opens days, and lists a day's
+   riders with totals. Declining releases the seat back to the `Slot` object.
+   Still missing: editing or cancelling an ordinary booking, and any view of
+   `expired`/`cancelled` history.
 7. Consider extracting the shared CSS out of `index.html` and `gallery.html`
    into `public/brand.css`.
 
