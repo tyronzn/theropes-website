@@ -52,7 +52,8 @@ logo file. They are exact; don't "improve" them.
 ## Architecture
 
 ```
-public/          static site (index.html, gallery.html, film, logo)
+public/          static site (index.html, gallery.html, legal.html, admin.html,
+                 film, logo)
 src/index.js     Worker entry: API router + asset fallthrough + cron sweep
 src/slot.js      Durable Object — one per slot, owns capacity and holds
 src/bookings …   booking lifecycle lives in index.js for now
@@ -99,8 +100,14 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
    riders with totals. Declining releases the seat back to the `Slot` object.
    Still missing: editing or cancelling an ordinary booking, and any view of
    `expired`/`cancelled` history.
-7. Consider extracting the shared CSS out of `index.html` and `gallery.html`
-   into `public/brand.css`.
+7. Consider extracting the shared CSS out of `index.html`, `gallery.html` and
+   `legal.html` into `public/brand.css`. Three copies now, not two.
+8. **The waiver text lives in two places** — inline in `index.html#waiver` and
+   again on `legal.html`. Change one and the other goes stale. Pick one home.
+9. **Policy gaps.** `legal.html` only states what the site already published.
+   Still unwritten, and Tyron's call: customer-initiated cancellation and
+   refunds, no-shows and lateness, a minimum riding age, alcohol and conduct,
+   and data retention periods under POPIA.
 
 ## Conventions
 
