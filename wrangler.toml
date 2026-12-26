@@ -23,6 +23,13 @@ class_name = "Slot"
 tag = "v1"
 new_sqlite_classes = ["Slot"]
 
+# Sweeps holds that lapsed without payment. The Slot DO drops an expired hold
+# on its next read, so seats free themselves; this is what moves the booking
+# row to 'expired' in D1 rather than leaving it at awaiting_payment forever.
+# HOLD_MINUTES is 10, so a five-minute sweep catches one soon after it lapses.
+[triggers]
+crons = ["*/5 * * * *"]
+
 [vars]
 PARK_NAME = "The Ropes Cable Wake Park"
 PARK_TIMEZONE = "Africa/Johannesburg"
