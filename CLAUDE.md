@@ -110,10 +110,11 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
 
    Cancellation **is** now written (`legal.html#cancellations`), to Tyron's
    rules: 24 hours' notice to move or refund, inside that a move only, no-show
-   forfeits, late riders get what is left of the hour. One line there he did
-   not explicitly choose — an unapproved Home Towers guest booking is refunded
-   in full — because the decline path in the admin view takes money and then
-   cancels, and nothing else would be fair. Worth confirming with him.
+   forfeits, late riders get what is left of the hour. Confirmed by him on
+   2026-12-26, including the line that an unapproved Home Towers guest booking
+   is refunded in full — which matters, because the decline path in the admin
+   view takes the money first and then cancels. If that decline flow is ever
+   changed, this clause is a promise that has to change with it.
 
 ## Conventions
 
