@@ -124,14 +124,16 @@ async function createBooking(env, request) {
   // Free rate (female Home Towers members) skips checkout entirely.
   if (amount === 0) {
     await finalise(env, id);
-    return json({ bookingId: id, amount: 0, redirectUrl: `${env.PUBLIC_ORIGIN}/?booked=${id}` });
+    return json({ bookingId: id, amount: 0, redirectUrl: `${env.PUBLIC_ORIGIN}/book?booked=${id}` });
   }
 
   const pay = provider(env);
   const checkout = await pay.createCheckout(env, {
     booking,
-    successUrl: `${env.PUBLIC_ORIGIN}/?booked=${id}`,
-    cancelUrl: `${env.PUBLIC_ORIGIN}/?cancelled=${id}`,
+    // The booking widget, and showReturn() that reads these, live on /book.
+    // The home page is a landing page and carries no booking JS.
+    successUrl: `${env.PUBLIC_ORIGIN}/book?booked=${id}`,
+    cancelUrl: `${env.PUBLIC_ORIGIN}/book?cancelled=${id}`,
   });
   await env.DB.prepare('UPDATE booking SET payment_provider=?,payment_ref=?,updated_at=? WHERE id=?')
     .bind(pay.name, checkout.ref, now(), id).run();
