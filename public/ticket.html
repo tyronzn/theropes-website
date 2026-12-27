@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your Ticket — The Ropes</title>
+<meta name="description" content="Your check-in code for The Ropes Cable Wake Park.">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800&family=Archivo:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/brand.css">
+<style>
+.wrap{max-width:460px;margin:0 auto;padding:28px 20px 64px}
+.mark{display:block;width:150px;margin:0 auto 26px}
+.tk{background:var(--ink-2);border:1px solid var(--hair);border-radius:var(--r-lg);overflow:hidden}
+.tk-top{padding:26px 24px 22px;text-align:center;border-bottom:1px dashed var(--hair-2)}
+.tk-name{font-family:var(--f-cond);font-weight:800;font-style:italic;text-transform:uppercase;
+         font-size:clamp(26px,7vw,34px);line-height:1.05;color:var(--blush);margin:0}
+.tk-when{margin:10px 0 0;font-family:var(--f-cond);font-weight:700;letter-spacing:.06em;
+         text-transform:uppercase;color:var(--blush-2);font-size:15px}
+.tk-ref{margin:6px 0 0;color:var(--mute);font-size:13px;letter-spacing:.04em}
+.tk-qr{padding:24px;text-align:center}
+.tk-qr img{width:100%;max-width:280px;height:auto;border-radius:var(--r-sm);display:block;margin:0 auto}
+.tk-qr p{margin:14px 0 0;color:var(--mute);font-size:13px;line-height:1.55}
+.state{margin:0;padding:18px 24px;border-top:1px solid var(--hair);font-size:14.5px;line-height:1.6}
+.state b{display:block;font-family:var(--f-cond);font-weight:800;font-style:italic;
+         text-transform:uppercase;letter-spacing:.03em;font-size:19px;margin-bottom:5px;color:var(--blush)}
+.state.stop{border-top:2px solid var(--blush)}
+.state.stop b::before{content:'';display:inline-block;width:9px;height:9px;margin-right:9px;
+                      background:var(--blush);transform:skewX(-11deg)}
+.minor{margin:16px 0 0;padding:14px 16px;border:1px solid var(--hair-2);border-radius:var(--r-sm);
+       color:var(--mute);font-size:13.5px;line-height:1.6}
+.back{display:block;text-align:center;margin:26px 0 0;color:var(--mute);font-size:13.5px}
+.err{text-align:center;color:var(--mute);line-height:1.7;margin-top:40px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a href="/"><img class="mark" src="/the-ropes-logo.svg" alt="The Ropes"></a>
+  <div id="out"><p class="err">Loading your ticket…</p></div>
+  <a class="back" href="/account">All my bookings →</a>
+</div>
+
+<script>
+const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g,
+  c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+
+const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function when(date, hour){
+  const d = new Date(date + 'T12:00:00');
+  return DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' · '
+    + String(hour).padStart(2,'0') + ':00';
+}
+
+/* The token is the ticket. It is readable by whoever holds the link, which is
+   the point — but it checks nobody in; only a bound staff chat does that. */
+const TOKEN = new URLSearchParams(location.search).get('t') || '';
+
+(async () => {
+  const out = document.getElementById('out');
+  if(!TOKEN){ out.innerHTML = '<p class="err">This link is missing its code. Open the one from your confirmation email.</p>'; return; }
+
+  let t;
+  try {
+    const res = await fetch('/api/ticket?t=' + encodeURIComponent(TOKEN));
+    if(!res.ok) throw new Error('nope');
+    t = await res.json();
+  } catch (e) {
+    out.innerHTML = '<p class="err">We could not find that ticket. Check the link from your confirmation email, or <a href="/account">sign in</a> to see your bookings.</p>';
+    return;
+  }
+
+  /* One sentence that says whether this person is riding. The bot decides the
+     same thing at the gate; this is here so nobody is surprised by it. */
+  let state;
+  if(t.status === 'cancelled'){
+    state = ['stop', 'Cancelled', 'This booking was cancelled, so there is nothing to check in.'];
+  } else if(t.status === 'awaiting_approval'){
+    state = ['stop', 'Waiting on approval', 'This is a Home Towers guest booking and the group has not approved it yet. Staff cannot check you in until they have.'];
+  } else if(t.checkedInAt){
+    state = ['', 'Checked in', 'You were checked in at ' + esc(t.checkedInAt.slice(11,16)) + '. Have a good session.'];
+  } else if(t.indemnity === 'signed'){
+    state = ['', 'Signed and ready', 'Show this code at the container and staff will check you in.'];
+  } else if(t.indemnity === 'declined'){
+    state = ['stop', 'Indemnity refused', 'The indemnity for this rider was declined, so you cannot ride. Talk to staff.'];
+  } else if(t.indemnity === 'sent'){
+    state = ['stop', 'Not signed yet', 'The indemnity is in your inbox and has not been signed. No signature, no riding — sign it before you travel and this code will let you through.'];
+  } else {
+    state = ['stop', 'No indemnity yet', 'We have not sent your indemnity. Nobody rides without one, so get hold of us before you travel.'];
+  }
+
+  out.innerHTML = `
+    <div class="tk">
+      <div class="tk-top">
+        <h1 class="tk-name">${esc(t.name)}</h1>
+        <p class="tk-when">${esc(when(t.slotDate, t.slotHour))}</p>
+        <p class="tk-ref">${esc(t.bookingRef)} · rider ${t.position} of ${t.riders}</p>
+      </div>
+      <div class="tk-qr">
+        <img src="/api/ticket/qr?t=${encodeURIComponent(TOKEN)}" alt="Your check-in code">
+        <p>Staff scan this with their phone. It is yours alone — one code per rider, not per booking.</p>
+      </div>
+      <p class="state ${state[0]}"><b>${esc(state[1])}</b>${esc(state[2])}</p>
+    </div>
+    ${t.minor ? '<p class="minor">This rider is under 18, so a parent or guardian has to be at the park for the whole session and must counter-sign the indemnity.</p>' : ''}`;
+})();
+</script>
+</body>
+</html>

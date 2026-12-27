@@ -1,6 +1,7 @@
 import { Slot } from './slot.js';
 import { provider } from './payments/index.js';
 import { sendIndemnity, parseConnectEvent } from './docusign.js';
+import { newToken, qrSvg, checkinLink, ticket as readTicket } from './checkin.js';
 import { send, confirmationHtml } from './email.js';
 import { handleAccount, verifyLink, sweepAccountTokens } from './account.js';
 import { handleTelegramWebhook, notifyAdmins, sweepInvites } from './telegram.js';
@@ -150,9 +151,10 @@ async function createBooking(env, request) {
 
   const stamp = now();
   await env.DB.batch(people.map((p, i) => env.DB.prepare(
-    `INSERT INTO rider (id,booking_id,position,name,dob,minor,emergency,created_at,updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?)`)
-    .bind(`${id}-r${i + 1}`, id, i + 1, p.name, p.dob, p.minor, p.emergency, stamp, stamp)));
+    `INSERT INTO rider (id,booking_id,position,name,dob,minor,emergency,checkin_token,created_at,updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?)`)
+    .bind(`${id}-r${i + 1}`, id, i + 1, p.name, p.dob, p.minor, p.emergency,
+          newToken(), stamp, stamp)));
 
   await log(env, id, 'created',
     { rate: b.rateId, riders, amount, minors: people.filter(p => p.minor).length });
@@ -211,8 +213,16 @@ async function finalise(env, bookingId) {
   // settles either way — an unsigned rider is stopped at check-in, not here,
   // because the money is already taken and refunds are not automated.
   const riders = (await env.DB.prepare(
-    'SELECT id,position,name,dob,minor,emergency FROM rider WHERE booking_id=? ORDER BY position')
+    'SELECT id,position,name,dob,minor,emergency,checkin_token FROM rider WHERE booking_id=? ORDER BY position')
     .bind(bookingId).all()).results || [];
+
+  // Backfilled riders from before check-in existed have no token yet.
+  for (const r of riders) {
+    if (r.checkin_token) continue;
+    r.checkin_token = newToken();
+    await env.DB.prepare('UPDATE rider SET checkin_token=?,updated_at=? WHERE id=?')
+      .bind(r.checkin_token, now(), r.id).run();
+  }
 
   for (const r of riders) {
     try {
@@ -230,7 +240,12 @@ async function finalise(env, bookingId) {
     }
   }
 
-  await send(env, { to: b.email, subject: `The Ropes — booking ${b.id}`, html: confirmationHtml({ ...b, status }) });
+  const tickets = riders.map(r => ({
+    name: r.name, position: r.position,
+    url: `${env.PUBLIC_ORIGIN}/ticket?t=${r.checkin_token}`,
+  }));
+  await send(env, { to: b.email, subject: `The Ropes — booking ${b.id}`,
+                    html: confirmationHtml({ ...b, status }, tickets) });
 }
 
 async function paymentWebhook(env, request) {
@@ -285,6 +300,23 @@ export default {
         if (p === '/api/rates' && request.method === 'GET') return await getRates(env);
         if (p === '/api/availability' && request.method === 'GET') return await getAvailability(env, url);
         if (p === '/api/bookings' && request.method === 'POST') return await createBooking(env, request);
+        if (p === '/api/ticket' && request.method === 'GET') {
+          const t = await readTicket(env, url.searchParams.get('t'));
+          return t ? json(t) : json({ error: 'no such ticket' }, 404);
+        }
+        if (p === '/api/ticket/qr' && request.method === 'GET') {
+          const tok = url.searchParams.get('t') || '';
+          const t = await readTicket(env, tok);
+          if (!t) return new Response('no such ticket', { status: 404 });
+          return new Response(qrSvg(t.link), {
+            headers: {
+              'Content-Type': 'image/svg+xml; charset=utf-8',
+              // The token is the secret, so the picture of it must not be shared.
+              'Cache-Control': 'private, max-age=600',
+              'Referrer-Policy': 'no-referrer',
+            },
+          });
+        }
         if (p === '/api/webhooks/payment' && request.method === 'POST') return await paymentWebhook(env, request);
         if (p === '/api/webhooks/docusign' && request.method === 'POST') return await docusignWebhook(env, request);
         if (p === '/api/webhooks/telegram' && request.method === 'POST') return await handleTelegramWebhook(env, request);

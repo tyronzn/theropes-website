@@ -63,7 +63,8 @@ src/retention.js applies the retention periods published on /legal#data
 src/docusign.js  JWT grant auth + envelope creation + Connect webhook parsing
 src/email.js     Resend
 schema.sql       D1 tables and seed rates
-migrations/      002 accounts, 003 telegram, 004 riders
+migrations/      002 accounts, 003 telegram, 004 riders, 005 check-in
+src/checkin.js   check-in: tokens, QR, and the one place that says yes or no
 ```
 
 Booking states: `awaiting_payment → paid → confirmed | awaiting_approval`,
@@ -361,13 +362,10 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     webhook writes to the rider then rolls up: a booking counts as `signed`
     only once every rider has.
 
-    **Nothing yet refuses a ride for an unsigned waiver.** Envelopes go out
-    and statuses come back, but no code path blocks on them. The gate belongs
-    at check-in, not at `confirmed` — by then the money is taken, and refunds
-    are not automated anywhere in this codebase. `/api/admin/day` returns
-    `riderList` per booking plus an `unsigned` total, and the admin day sheet
-    names every rider with their waiver state, so whoever is on the gate can
-    at least see it.
+    **The waiver is now enforced at check-in** (item 16), not at
+    `confirmed`. `/api/admin/day` returns `riderList` per booking plus an
+    `unsigned` total, and the admin day sheet names every rider with their
+    waiver state.
 
     Retention follows the riders, not the booking row. One held minor holds
     the whole booking, the hold names which rider and until when, and a minor
@@ -382,9 +380,51 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     details they carried. Riders 2..n on those were never recorded and are not
     invented; the day sheet says so rather than showing a short list.
 
+16. **Check-in gate — nobody rides unsigned.** Built 2026-12-27.
+    `src/checkin.js` owns the decision; `migration 005_checkin.sql` adds
+    `checkin_token`, `checked_in_at` and `checked_in_by` to `rider`.
+
+    Each rider gets an unguessable token at booking. Their ticket page,
+    `/ticket?t=…`, shows name, slot, waiver state and a **QR of a Telegram
+    deep link** holding that token. Staff scan it with an ordinary phone
+    camera, which opens the bot, which checks the rider in. **A bot cannot
+    open a camera**, so the scanning is the camera's job and the deciding is
+    the bot's — there is no scanner app to install.
+
+    `judge()` is the only place that decides, so the bot and any future
+    screen refuse for the same reason in the same words. It refuses an
+    unsigned, declined or unsent indemnity, a cancelled booking, an
+    unapproved Home Towers guest, an unpaid booking, the wrong day, and a
+    second check-in. `checkIn()` writes conditionally on `checked_in_at IS
+    NULL`, so two staff scanning at once cannot both record it.
+
+    **The token reads a ticket; it does not check anyone in.** `/start chk_…`
+    from a chat that is not staff is refused outright, so a forwarded ticket
+    link is useless to whoever holds it. Tested: a rider chat scanning a
+    valid signed ticket changes nothing. `/checkin <ref>` lists a booking's
+    riders and who has signed; `/checkin <ref> <n>` checks one in by hand,
+    for a flat phone.
+
+    The QR is generated with `qrcode-generator` (the one dependency this
+    project has, and the reason for it — a hand-rolled encoder that does not
+    scan is worse than none). `qrSvg()` draws it as a single SVG path in
+    blush on ink. **The output was decoded back** with `jsQR` to prove the
+    x=column/y=row mapping is right and the codes actually scan.
+
+    Why the gate is here and not at `confirmed`: by then the money is taken,
+    and refunds are not automated anywhere in this codebase. Refusing at the
+    water costs nothing and is reversible — sign, scan again.
+
+    Ticket links go out in the confirmation email, one per rider, and are
+    listed on `/account` against each booking. **Today both are unreachable**
+    in practice: `RESEND_API_KEY` is unset, so no confirmation is sent, and
+    signing in to `/account` needs that same mail. The gate works; getting a
+    customer to their ticket needs mail.
+
 ## Conventions
 
 - Plain ES modules, no build step, no framework. Keep it that way unless there's
-  a real reason.
+  a real reason. There is exactly one runtime dependency, `qrcode-generator`,
+  for the check-in QR; wrangler bundles it. Don't add a second lightly.
 - No secrets in the repo. `wrangler secret put` only.
 - South African spelling and ZAR throughout. Prices are stored in **cents**.

@@ -95,11 +95,15 @@ CREATE TABLE IF NOT EXISTS rider (
   emergency        TEXT,
   envelope_id      TEXT,                      -- this rider's DocuSign envelope
   indemnity_status TEXT NOT NULL DEFAULT 'none',  -- none|sent|signed|declined
+  checkin_token    TEXT,                      -- what the QR on their ticket holds
+  checked_in_at    TEXT,
+  checked_in_by    TEXT,
   created_at       TEXT NOT NULL,
   updated_at       TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_rider_booking  ON rider(booking_id);
 CREATE INDEX IF NOT EXISTS idx_rider_envelope ON rider(envelope_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rider_checkin ON rider(checkin_token);
 
 CREATE TABLE IF NOT EXISTS closure (
   day     TEXT PRIMARY KEY,

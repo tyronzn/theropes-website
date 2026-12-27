@@ -36,7 +36,11 @@ export const loginLinkHtml = (link, minutes) => `
       nobody can sign in without the link, and it expires on its own.</p>
   </div>`;
 
-export const confirmationHtml = b => `
+/**
+ * One ticket link per rider. Each rider is checked in on their own code, so a
+ * booking for four carries four links; they are not interchangeable.
+ */
+export const confirmationHtml = (b, tickets = []) => `
   <div style="font-family:system-ui,sans-serif;background:#0F0F0F;color:#E8C8C8;padding:32px">
     <h1 style="margin:0 0 4px;text-transform:uppercase">You're on the water</h1>
     <p style="font-size:28px;font-weight:800;margin:8px 0 20px">${b.id}</p>
@@ -45,6 +49,16 @@ export const confirmationHtml = b => `
     ${b.status === 'awaiting_approval'
       ? '<p style="color:#938689">Pending approval in the Home Towers group — we\'ll confirm shortly.</p>'
       : ''}
-    <p style="color:#938689">Your indemnity form is on its way in a separate email.
-      Please sign it before you arrive.</p>
+    <p style="color:#938689">Every rider signs their own indemnity — those are on their way
+      in separate emails. <strong style="color:#E8C8C8">Nobody rides without one.</strong></p>
+    ${tickets.length ? `
+      <p style="margin:26px 0 8px;text-transform:uppercase;letter-spacing:.06em;font-weight:700">
+        Check-in codes</p>
+      <p style="color:#938689;margin:0 0 14px;font-size:14px">One per rider. Open yours on your
+        phone when you arrive and staff will scan it.</p>
+      ${tickets.map(t => `
+        <p style="margin:0 0 10px">
+          <a href="${t.url}" style="color:#E8C8C8">${t.name}</a>
+          <span style="color:#938689;font-size:13px"> — rider ${t.position}</span>
+        </p>`).join('')}` : ''}
   </div>`;

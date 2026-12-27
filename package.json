@@ -8,5 +8,10 @@
     "db:init": "wrangler d1 execute theropes --remote --file=./schema.sql",
     "db:init:local": "wrangler d1 execute theropes --local --file=./schema.sql"
   },
-  "devDependencies": { "wrangler": "^4.0.0" }
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4"
+  }
 }

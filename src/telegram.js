@@ -24,6 +24,7 @@
  */
 
 import { decideBooking, cancelBooking } from './bookingops.js';
+import { checkIn } from './checkin.js';
 
 const enc = new TextEncoder();
 const INVITE_MINUTES = 15;
@@ -267,6 +268,8 @@ const ADMIN_HELP =
   '/approve <ref> — let a guest booking through\n' +
   '/decline <ref> — turn it down and free the seat\n' +
   '/cancel <ref> — cancel any booking and free the seat\n' +
+  '/checkin <ref> \u2014 who is on it and who has signed\n' +
+  '/checkin <ref> <n> \u2014 check that rider in by hand\n' +
   '/close YYYY-MM-DD [reason] — shut a day\n' +
   '/open YYYY-MM-DD — open it again\n' +
   '/whoami — what this chat is bound to\n\n' +
@@ -288,6 +291,47 @@ const helpFor = link => link.role === 'admin'
   ? (link.customer_id ? ADMIN_HELP + '\n\n' + OWN_HELP : ADMIN_HELP)
   : GUEST_HELP;
 
+/** One wording for a verdict, whether it arrived by scan or by typing. */
+function checkinReply(res) {
+  const r = res.rider;
+  if (!r) return 'That code is not one of ours.';
+  const where = `${r.name} \u2014 ${shortDate(r.slot_date)} at ${String(r.slot_hour).padStart(2, '0')}:00`;
+  const who = `${r.booking_id} \u00b7 rider ${r.position} of ${r.riders}`
+    + (r.minor ? ' \u00b7 under 18, parent must be at the park' : '');
+
+  if (res.ok) return `\u2713 CHECKED IN\n\n${where}\n${who}`;
+  return `\u2715 NOT CHECKED IN\n\n${where}\n${who}\n\n${res.reason}`;
+}
+
+/** The riders on one booking and where each of them stands. */
+async function checkinList(env, chatId, ref) {
+  const b = await env.DB.prepare(
+    'SELECT id,status,slot_date,slot_hour,riders FROM booking WHERE id=?').bind(ref).first();
+  if (!b) return say(env, chatId, `No booking ${ref}.`);
+
+  const { results } = await env.DB.prepare(
+    `SELECT position,name,minor,indemnity_status,checked_in_at
+       FROM rider WHERE booking_id=? ORDER BY position`).bind(ref).all();
+  if (!results.length) {
+    return say(env, chatId,
+      `${ref} has no rider details \u2014 it was taken before they were collected.`);
+  }
+
+  const lines = results.map(r => {
+    const state = r.checked_in_at ? 'checked in ' + String(r.checked_in_at).slice(11, 16)
+      : r.indemnity_status === 'signed' ? 'signed, not in yet'
+      : r.indemnity_status === 'declined' ? 'REFUSED THE INDEMNITY'
+      : r.indemnity_status === 'sent' ? 'NOT SIGNED'
+      : 'indemnity not sent';
+    return `${r.position}. ${r.name}${r.minor ? ' (under 18)' : ''} \u2014 ${state}`;
+  });
+
+  return say(env, chatId,
+    `${ref} \u00b7 ${shortDate(b.slot_date)} at ${String(b.slot_hour).padStart(2, '0')}:00 \u00b7 `
+    + `${b.status.replace(/_/g, ' ')}\n\n${lines.join('\n')}\n\n`
+    + `/checkin ${ref} <number> to check one in.`);
+}
+
 async function dispatch(env, msg) {
   const chatId = msg.chat?.id;
   if (!chatId) return;
@@ -300,6 +344,17 @@ async function dispatch(env, msg) {
     .bind(String(chatId)).first();
 
   if (cmd === '/start') {
+    // A scanned ticket. Staff only: the token on a ticket reads that ticket,
+    // it does not let whoever holds it wave themselves through.
+    if (args[0] && args[0].startsWith('chk_')) {
+      if (!link || link.role !== 'admin') {
+        return say(env, chatId,
+          'That is a rider ticket. Only staff can check riders in \u2014 ask at the container.');
+      }
+      const token = args[0].slice(4);
+      const res = await checkIn(env, token, msg.from?.username || String(chatId));
+      return say(env, chatId, checkinReply(res));
+    }
     if (args[0]) {
       const inv = await redeem(env, chatId, msg.from?.username, args[0]);
       if (!inv) return say(env, chatId,
@@ -377,6 +432,22 @@ async function dispatch(env, msg) {
       'Staff will be in touch about anything owed — theropes.co.za/legal#cancellations');
     return say(env, chatId,
       `${r.id} cancelled and the seat is back. Any refund is yours to settle — see /legal#cancellations.`);
+  }
+
+  if (cmd === '/checkin') {
+    if (!args[0]) return say(env, chatId, 'Which booking? /checkin TR-12345');
+    const ref = args[0].toUpperCase();
+    if (!args[1]) return checkinList(env, chatId, ref);
+
+    const pos = Number(args[1]);
+    if (!Number.isInteger(pos) || pos < 1) {
+      return say(env, chatId, 'Which rider? /checkin TR-12345 2');
+    }
+    const r = await env.DB.prepare(
+      'SELECT checkin_token FROM rider WHERE booking_id=? AND position=?').bind(ref, pos).first();
+    if (!r?.checkin_token) return say(env, chatId, `No rider ${pos} on ${ref}.`);
+    const res = await checkIn(env, r.checkin_token, msg.from?.username || String(chatId));
+    return say(env, chatId, checkinReply(res));
   }
 
   if (cmd === '/close') {

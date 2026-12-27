@@ -198,6 +198,23 @@ async function myBookings(env, me) {
        FROM booking b JOIN rate r ON r.id = b.rate_id
       WHERE lower(b.email) = ?
       ORDER BY b.slot_date DESC, b.slot_hour DESC`).bind(me.email).all();
+
+  // Each rider's own check-in code. The confirmation email carries these too,
+  // but a customer who has lost that email can still get to them here.
+  if (results.length) {
+    const marks = results.map(() => '?').join(',');
+    const { results: people } = await env.DB.prepare(
+      `SELECT booking_id,position,name,minor,indemnity_status,checked_in_at,checkin_token
+         FROM rider WHERE booking_id IN (${marks})
+        ORDER BY booking_id,position`).bind(...results.map(b => b.id)).all();
+    const by = new Map();
+    for (const r of people) {
+      if (!by.has(r.booking_id)) by.set(r.booking_id, []);
+      by.get(r.booking_id).push(r);
+    }
+    for (const b of results) b.riderList = by.get(b.id) || [];
+  }
+
   return json({ bookings: results });
 }
 
