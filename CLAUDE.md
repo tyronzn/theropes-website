@@ -106,8 +106,17 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
 8. **The waiver text lives in two places** — inline in `index.html#waiver` and
    again on `legal.html`. Change one and the other goes stale. Pick one home.
 9. **Policy gaps.** `legal.html` otherwise states only what the site already
-   published. Still unwritten, and Tyron's call: a minimum riding age, and
-   alcohol and conduct rules.
+   published. Still unwritten, and Tyron's call: alcohol and conduct rules.
+
+   Riding age **is** written (`legal.html#whocanride`), to Tyron's rules on
+   2026-12-27: **12 or older**, must be able to swim, and a parent or guardian
+   must be **at the park for the session** for any under-18, not merely sign
+   beforehand.
+
+   **Open, and it affects pricing:** the R150 `ht_child_guest` rate still has
+   no published age band. Tyron said under-13, which with a floor of 12 makes
+   the child rate apply to twelve-year-olds alone. Put to him; the rate line
+   was deliberately left unchanged until he answers.
 
    Retention **is** written (`legal.html#data`), to Tyron's rules: booking
    records and signed waivers for three years, and a waiver signed for an
@@ -143,6 +152,18 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     provider, so deleting a booking row does not remove the envelope. That
     needs a retention rule in their console. The report says so when any
     due row still has an `envelope_id`.
+
+11. **Nothing enforces the riding age, and `minor` is weaker than it looks.**
+    `legal.html#whocanride` now says 12 or older, and no code checks it:
+    `#dob` in the booking form carries no `required`, `minorFromDob()` returns
+    **false** for a blank date, and `src/index.js` stores `dob || null` without
+    validating anything. So a 14-year-old who leaves the date blank is filed as
+    an adult. Three things then follow from one empty field: no parent or
+    guardian is added as a second DocuSign signer, the under-18 supervision
+    rule is never triggered, and `src/retention.js` — which trusts `minor` —
+    will delete that record on the three-year schedule instead of holding it to
+    21. Item 10 says `minor` is the flag to trust; it is only as good as a
+    field nobody has to fill in.
 
 ## Conventions
 
