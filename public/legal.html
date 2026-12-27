@@ -8,53 +8,16 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,800&family=Archivo:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/brand.css">
 <style>
-:root{
-  --ink:#0F0F0F; --ink-2:#181818; --ink-3:#202020;
-  --blush:#E8C8C8; --blush-2:#C6B5B5; --mute:#938689;
-  --hair:rgba(232,200,200,.20); --hair-2:rgba(232,200,200,.40);
-  --f-cond:'Barlow Condensed','Oswald',Impact,sans-serif;
-  --f-body:'Archivo',system-ui,-apple-system,sans-serif;
-  --r-md:12px; --max:1240px; --pad:clamp(18px,5vw,56px);
-}
-*,*::before,*::after{box-sizing:border-box}
-html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--ink);color:var(--blush);font-family:var(--f-body);font-size:16px;line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
-img,svg{display:block;max-width:100%}
-a{color:inherit;text-decoration:none}
-.wrap{max-width:var(--max);margin:0 auto;padding-inline:var(--pad)}
-h1,h2,h3{font-family:var(--f-cond);font-weight:800;line-height:.92;margin:0;text-transform:uppercase;color:var(--blush)}
-h1{font-size:clamp(44px,9vw,96px)}
-h2{font-size:clamp(26px,4vw,42px)}
-h3{font-size:clamp(19px,2.3vw,25px)}
-p{margin:0 0 15px;color:var(--mute)}
-.lead{font-size:clamp(16px,1.9vw,18.5px);color:#B5A8AB;max-width:60ch}
-.logo{color:var(--blush);height:34px;width:auto;flex:none}
-
-.banner-row{display:flex;align-items:center;gap:14px;margin-bottom:22px}
-.banner-row::after{content:"";height:2px;background:var(--blush);flex:1;max-width:60px;opacity:.9}
-.banner{display:inline-block;background:var(--blush);transform:skewX(-11deg);padding:7px 28px}
-.banner>*{display:block;transform:skewX(11deg);font-family:var(--f-cond);font-weight:800;font-style:italic;text-transform:uppercase;color:#000;font-size:clamp(24px,4.2vw,44px);line-height:1.05;white-space:nowrap}
-.banner.sm>*{font-size:clamp(17px,2.2vw,23px)}
-
-header.nav{position:fixed;inset:0 0 auto 0;z-index:90;backdrop-filter:blur(14px);background:rgba(15,15,15,.94);border-bottom:1px solid var(--hair)}
-.nav-in{display:flex;align-items:center;gap:26px;height:74px;max-width:var(--max);margin:0 auto;padding-inline:var(--pad)}
-.nav-logo{margin-right:auto;display:flex}
-.nav-links{display:flex;gap:24px;font-family:var(--f-cond);font-size:17px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;flex-wrap:wrap}
-.nav-links a{color:var(--mute);transition:.15s}
-.nav-links a:hover,.nav-links a.on{color:var(--blush)}
-
+/* page-specific only — the rest comes from /brand.css */
 .head{padding:calc(74px + clamp(50px,9vw,96px)) 0 clamp(30px,5vw,54px)}
 .updated{font-family:var(--f-body);font-size:11px;letter-spacing:.2em;text-transform:uppercase;font-weight:600;color:var(--mute);margin-top:18px}
-
-/* contents */
 .toc{background:var(--ink-2);border:1px solid var(--hair);border-radius:var(--r-md);padding:22px 24px;margin-bottom:clamp(34px,6vw,60px)}
 .toc ol{margin:0;padding-left:20px;columns:2;column-gap:34px}
 .toc li{margin-bottom:7px;font-size:14.5px;color:var(--mute)}
 .toc a:hover{color:var(--blush);text-decoration:underline}
-@media(max-width:620px){.toc ol{columns:1}}
-
-section.block{padding-bottom:clamp(30px,5vw,52px)}
+section.block{padding-top:0;padding-bottom:clamp(30px,5vw,52px)}
 section.block[id],.pol[id]{scroll-margin-top:92px}
 .pol{border-top:2px solid var(--hair);padding-top:22px;margin-top:30px}
 .pol h3{margin-bottom:12px}
@@ -63,27 +26,6 @@ section.block[id],.pol[id]{scroll-margin-top:92px}
 .pol li{margin-bottom:9px;color:var(--mute)}
 .pol li b{color:var(--blush-2);font-weight:600}
 .note{font-style:italic;color:var(--blush-2);font-size:14.5px;border-left:2px solid var(--hair-2);padding-left:14px;margin:16px 0 0}
-
-/* waiver */
-.risk{background:var(--ink-2);border:1px solid var(--hair-2);border-radius:var(--r-md);padding:clamp(20px,3.6vw,32px);margin-bottom:26px}
-.risk-h{display:flex;align-items:center;gap:14px;margin-bottom:6px}
-.risk-sub{font-family:var(--f-cond);font-weight:700;text-transform:uppercase;color:var(--blush-2);letter-spacing:.03em;margin-bottom:16px;font-size:17px}
-.risk-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px 30px}
-.risk-cols ul{margin:0;padding-left:19px}
-.risk-cols li{margin-bottom:7px;font-size:14.5px;color:var(--mute)}
-.risk-cols li.sev{color:var(--blush);font-weight:600}
-.statement{margin-top:20px;padding:15px 18px;border:1px solid var(--blush);border-radius:6px;font-family:var(--f-cond);font-weight:700;font-size:clamp(16px,2.1vw,20px);text-transform:uppercase;line-height:1.25;color:var(--blush)}
-.wcard{background:var(--ink-2);border:1px solid var(--hair);border-radius:var(--r-md);padding:16px 20px;margin-bottom:10px}
-.wcard summary{cursor:pointer;font-family:var(--f-cond);font-weight:800;text-transform:uppercase;font-size:19px;color:var(--blush);list-style:none}
-.wcard summary::-webkit-details-marker{display:none}
-.wcard summary::after{content:"+";float:right;font-weight:700}
-.wcard[open] summary::after{content:"–"}
-.wbody{padding-top:14px}
-.wbody ol{list-style:none;margin:0;padding:0}
-.wbody li{display:flex;gap:13px;margin-bottom:11px;font-size:14.5px;color:var(--mute)}
-.wbody li i{font-style:normal;font-family:var(--f-cond);font-weight:800;color:var(--blush-2);flex:none;min-width:30px}
-.wbody p{font-size:14.5px;margin:0}
-
 footer{background:var(--ink-2);border-top:1px solid var(--hair);padding:clamp(40px,6vw,64px) 0 34px;margin-top:clamp(30px,5vw,56px)}
 .foot{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:flex-end}
 .foot ul{list-style:none;padding:0;margin:0;display:flex;gap:20px;flex-wrap:wrap;font-size:14px;color:var(--mute)}
@@ -95,21 +37,42 @@ footer{background:var(--ink-2);border-top:1px solid var(--hair);padding:clamp(40
 </head>
 <body>
 
-<header class="nav">
+<header class="nav" id="nav">
   <div class="nav-in">
-    <a class="nav-logo" href="/" aria-label="The Ropes"><img class="logo" src="/the-ropes-logo.svg" alt="The Ropes" style="height:34px"></a>
+    <a class="nav-logo" href="/" aria-label="The Ropes"><img class="logo" src="/the-ropes-logo.svg" alt="The Ropes"></a>
     <nav class="nav-links">
-      <a href="/#park">Park</a><a href="/#rates">Rates</a><a href="/#book">Book</a>
-      <a href="/#hometowers">Home Towers</a><a href="/gallery">Gallery</a><a href="/legal" class="on">Legal</a>
+      <a href="/park">Park</a>
+      <a href="/rates">Rates</a>
+      <a href="/book">Book</a>
+      <a href="/home-towers">Home Towers</a>
+      <a href="/visiting">Visiting</a>
+      <a href="/gallery">Gallery</a>
+      <a href="/waiver">Waiver</a>
+      <a href="/legal" class="on">Legal</a>
     </nav>
+    <a class="btn btn-solid btn-sm" href="/book"><span>Book a Slot</span></a>
+    <button class="nav-burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="drawer"><span></span><span></span><span></span></button>
   </div>
 </header>
+
+<div class="nav-drawer" id="drawer">
+  <a href="/park">Park</a>
+  <a href="/rates">Rates</a>
+  <a href="/book">Book</a>
+  <a href="/home-towers">Home Towers</a>
+  <a href="/visiting">Visiting</a>
+  <a href="/gallery">Gallery</a>
+  <a href="/waiver">Waiver</a>
+  <a href="/legal" class="on">Legal</a>
+  <a class="btn btn-solid" href="/book"><span>Book a Slot</span></a>
+</div>
+
 
 <div class="head">
   <div class="wrap">
     <div class="banner-row"><div class="banner"><span>Legal</span></div></div>
     <h1 style="max-width:13ch">Policies &amp; indemnity</h1>
-    <p class="lead" style="margin-top:18px">How booking, payment, weather, parking and under-18s work at The Ropes, followed by the full Liability Waiver &amp; Indemnity Form every participant signs before riding.</p>
+    <p class="lead" style="margin-top:18px">How booking, payment, weather, parking and under-18s work at The Ropes. The Liability Waiver &amp; Indemnity Form every participant signs before riding is published in full on the <a href="/waiver" style="text-decoration:underline">waiver page</a>.</p>
     <p class="updated">The Ropes Cable Wake Park · Ballito Lakes, KZN</p>
   </div>
 </div>
@@ -230,7 +193,7 @@ footer{background:var(--ink-2);border-top:1px solid var(--hair);padding:clamp(40
       <ul>
         <li><b>Every participant signs</b> the Liability Waiver &amp; Indemnity Form before riding.</li>
         <li>The form is sent with your booking confirmation so it can be signed before you arrive.</li>
-        <li>The full text is reproduced below. <b>The signed form is the binding document.</b></li>
+        <li>The full text is on the <a href="/waiver" style="text-decoration:underline">waiver page</a>. <b>The signed form is the binding document.</b></li>
       </ul>
     </div>
 
@@ -298,126 +261,21 @@ footer{background:var(--ink-2);border-top:1px solid var(--hair);padding:clamp(40
 </section>
 
 <!-- ===== WAIVER ===== -->
-<section class="block" id="waiver" style="background:var(--ink-2);border-block:1px solid var(--hair);padding-top:clamp(40px,6vw,66px)">
+
+<section class="block alt" id="waiver" style="padding-top:clamp(40px,6vw,66px)">
   <div class="wrap">
-    <div class="banner-row"><div class="banner sm"><span>Liability Waiver &amp; Indemnity</span></div></div>
-    <p class="lead" style="margin-top:14px">By registering and participating in activities at The Ropes, the participant acknowledges that they have read, understood and agree to the terms and conditions set out below. Every rider signs before getting on the water.</p>
-
-    <div class="risk" style="margin-top:26px">
-      <div class="risk-h">
-        <svg width="42" height="42" viewBox="0 0 48 48" fill="none" stroke="#E8C8C8" stroke-width="3" stroke-linejoin="round" style="flex:none">
-          <path d="M24 5 45 42H3z"/><path d="M24 18v12" stroke-linecap="round"/><circle cx="24" cy="36" r="1.8" fill="#E8C8C8"/></svg>
-        <h3>Important — read before participating</h3>
-      </div>
-      <div class="risk-sub">Cable wakeboarding and water activities involve real and serious risks</div>
-      <p style="margin-bottom:16px">Participation at The Ropes Cable Wake Park, situated at Ballito Lakes, is a physically demanding recreational activity and involves inherent risks. These risks include, but are not limited to:</p>
-      <div class="risk-cols">
-        <ul>
-          <li>Falling into or striking the water</li>
-          <li>Falling from a wakeboard or other equipment</li>
-          <li>Collisions with the water, obstacles, structures, cables, equipment or other participants</li>
-          <li>Being struck by equipment, ropes, boards or other objects</li>
-          <li>Cuts, bruising, sprains, fractures and dislocations</li>
-        </ul>
-        <ul>
-          <li>Head, neck and spinal injuries</li>
-          <li>Concussion and traumatic brain injury</li>
-          <li>Serious or permanent disability</li>
-          <li>Loss of consciousness</li>
-          <li class="sev">Drowning or near-drowning</li>
-          <li class="sev">Serious injury or death</li>
-        </ul>
-        <ul>
-          <li>Injuries caused by my own actions, inexperience, failure to follow instructions or failure to use the equipment correctly</li>
-          <li>Risks associated with changing weather, water conditions and other environmental conditions</li>
-          <li>Other risks that may not reasonably be foreseeable at the time of participation</li>
-        </ul>
-      </div>
-      <div class="statement">I understand that I can seriously injure myself, suffer permanent disability, drown or die while participating in these activities.</div>
-    </div>
-
-    <details class="wcard" open>
-      <summary>1. Waiver &amp; Release of Liability</summary>
-      <div class="wbody"><ol>
-        <li><i>1.1</i><span>The participant acknowledges that activities at The Ropes may involve inherent risks, including risk of serious injury or death.</span></li>
-        <li><i>1.2</i><span>To the fullest extent permitted by South African law, the participant voluntarily assumes all risks and releases The Ropes, its owners, directors, employees, contractors, agents and representatives from any and all liability, claims, demands, losses, damages, costs or expenses arising from participation in activities, including those caused by negligence, except to the extent that such liability cannot lawfully be excluded.</span></li>
-        <li><i>1.3</i><span>This release extends to all associated parties, including landowners, sponsors, municipalities and all persons or entities involved in the operation of The Ropes.</span></li>
-        <li><i>1.4</i><span>The participant confirms participation is voluntary and at their own risk.</span></li>
-        <li><i>1.5</i><span>The participant confirms they have read and understand this waiver.</span></li>
-      </ol></div>
-    </details>
-
-    <details class="wcard">
-      <summary>2. Participant Agreements</summary>
-      <div class="wbody"><ol>
-        <li><i>2.1</i><span>I agree to the terms and conditions of this form as a condition of participation.</span></li>
-        <li><i>2.2</i><span>I agree to follow all rules, safety instructions and directions given by The Ropes staff.</span></li>
-        <li><i>2.3</i><span>I consent to The Ropes using my image, video or likeness for promotional or marketing purposes.</span></li>
-      </ol></div>
-    </details>
-
-    <details class="wcard">
-      <summary>3. Participant Acknowledgements</summary>
-      <div class="wbody"><ol>
-        <li><i>3.1</i><span>I have provided true and accurate information as required.</span></li>
-        <li><i>3.2</i><span>I am responsible for my personal belongings and equipment.</span></li>
-        <li><i>3.3</i><span>I understand it is strongly recommended that I obtain personal health or accident insurance.</span></li>
-        <li><i>3.4</i><span>I understand additional rules may be communicated or posted on The Ropes website and form part of these terms.</span></li>
-      </ol></div>
-    </details>
-
-    <details class="wcard">
-      <summary>4. Fitness to Participate</summary>
-      <div class="wbody"><ol>
-        <li><i>4.1</i><span>I confirm that I am physically fit and capable of participating in activities at The Ropes and have not been advised by a medical professional not to participate.</span></li>
-        <li><i>4.2</i><span>I confirm that I am not under the influence of alcohol, and not under the influence of any drug or medication — prescribed or otherwise — that may impair my judgement, balance, coordination, reaction time or ability to participate safely.</span></li>
-        <li><i>4.3</i><span>I agree that I will not ride after consuming alcohol at any point during my visit, and I understand that The Ropes may refuse or end my session if staff reasonably believe I am impaired, and that a session refused or ended for this reason is not refunded.</span></li>
-      </ol></div>
-    </details>
-
-    <details class="wcard">
-      <summary>5. Medical Consent</summary>
-      <div class="wbody"><p>I give consent to The Ropes to obtain medical treatment that may be necessary in the event of injury, accident or illness during my visit.</p></div>
-    </details>
-
-    <details class="wcard">
-      <summary>6. Emergency Medical Assistance &amp; Ambulance Costs</summary>
-      <div class="wbody"><ol>
-        <li><i>6.1</i><span>In the event of an accident, injury, illness or medical emergency, The Ropes will take reasonable steps to provide or arrange appropriate first aid and emergency assistance in accordance with its applicable safety and emergency procedures.</span></li>
-        <li><i>6.2</i><span>Where The Ropes or its authorised personnel reasonably consider an ambulance, paramedic, rescue service, medical practitioner or other emergency assistance necessary or advisable, such assistance may be requested without delay.</span></li>
-        <li><i>6.3</i><span>The participant acknowledges and agrees that all reasonable costs and charges incurred for ambulance transportation, emergency medical assistance, paramedic services, rescue services, hospital treatment or other third-party emergency services provided to or on behalf of the participant are for the participant's account, to the extent that such costs are not covered by the participant's medical aid, insurance or another responsible third party.</span></li>
-        <li><i>6.4</i><span>The Ropes will not delay or withhold emergency assistance because of uncertainty regarding payment where emergency assistance is reasonably considered necessary.</span></li>
-        <li><i>6.5</i><span>The participant is strongly advised to ensure that adequate medical aid, personal accident insurance or other appropriate cover is in place before participating.</span></li>
-        <li><i>6.6</i><span>The participant acknowledges that The Ropes' responsibility is to follow its applicable safety and emergency procedures and to arrange reasonable assistance where required; this does not constitute an undertaking by The Ropes to pay the participant's personal medical, ambulance or emergency-service expenses.</span></li>
-      </ol></div>
-    </details>
-
-    <details class="wcard">
-      <summary>Parent / Guardian Consent — under 18</summary>
-      <div class="wbody"><ol>
-        <li><i>—</i><span>I have read and understood this entire document, including the risks of serious injury, permanent disability, drowning and death.</span></li>
-        <li><i>—</i><span>I have explained this waiver and the risks to the minor participant.</span></li>
-        <li><i>—</i><span>I consent to the minor participating in activities at The Ropes.</span></li>
-        <li><i>—</i><span>I understand and accept the risks, dangers and obligations described above.</span></li>
-        <li><i>—</i><span>I agree to release and indemnify The Ropes, its owners, staff, agents and all associated parties as set out in this waiver, to the fullest extent permitted by South African law, subject to any liability that cannot lawfully be excluded, including liability arising from gross negligence.</span></li>
-      </ol>
-      <p style="margin-top:14px;font-style:italic">This waiver does not exclude any liability that South African law does not permit to be excluded.</p></div>
-    </details>
-
-    <details class="wcard">
-      <summary>What you'll be asked for</summary>
-      <div class="wbody"><ol>
-        <li><i>—</i><span>Full name, date of birth, ID or passport number</span></li>
-        <li><i>—</i><span>Email address and phone number</span></li>
-        <li><i>—</i><span>Emergency contact name and number</span></li>
-        <li><i>—</i><span>Signature, initials and date</span></li>
-        <li><i>—</i><span>For under-18s: parent or guardian name, relationship, signature and date</span></li>
-      </ol></div>
-    </details>
-
-    <p style="margin-top:24px;font-size:14px;color:var(--mute)">This page reproduces The Ropes Liability Waiver &amp; Indemnity Form for reference. The signed form is the binding document.</p>
+    <div class="banner-row left"><div class="banner sm"><b>The Indemnity Form</b></div></div>
+    <p>Every participant signs the Liability Waiver &amp; Indemnity Form before riding. The full
+       text &mdash; the risks, the waiver and release, your agreements and acknowledgements, fitness
+       to participate, medical consent, ambulance and emergency costs, and the parent or guardian
+       consent for riders under 18 &mdash; is set out on its own page.</p>
+    <p style="margin-top:22px"><a class="btn btn-ghost" href="/waiver"><span>Read the full waiver</span></a></p>
+    <p class="note">The signed form is the binding document. It is published in one place only, so
+       this page and the form cannot drift apart. Clause 3.4 of the form makes the rules published
+       here part of those same terms.</p>
   </div>
 </section>
+
 
 <footer>
   <div class="wrap">
@@ -427,8 +285,8 @@ footer{background:var(--ink-2);border-top:1px solid var(--hair);padding:clamp(40
         <p style="font-size:14px;max-width:34ch;margin:0">The Ropes Cable Wake Park. Situated at Ballito Lakes, KZN.</p>
       </div>
       <ul>
-        <li><a href="/#rates">Rates</a></li><li><a href="/#book">Book</a></li>
-        <li><a href="/#visiting">Parking</a></li><li><a href="/legal">Legal</a></li>
+        <li><a href="/rates">Rates</a></li><li><a href="/book">Book</a></li>
+        <li><a href="/visiting">Parking</a></li><li><a href="/legal">Legal</a></li>
         <li><a href="https://www.instagram.com/theropes.co" target="_blank" rel="noopener">@theropes.co</a></li>
       </ul>
     </div>
@@ -437,5 +295,6 @@ footer{background:var(--ink-2);border-top:1px solid var(--hair);padding:clamp(40
   </div>
 </footer>
 
+<script src="/nav.js"></script>
 </body>
 </html>

@@ -101,16 +101,21 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
    riders with totals. Declining releases the seat back to the `Slot` object.
    Still missing: editing or cancelling an ordinary booking, and any view of
    `expired`/`cancelled` history.
-7. Consider extracting the shared CSS out of `index.html`, `gallery.html` and
-   `legal.html` into `public/brand.css`. Three copies now, not two.
-8. **The waiver text lives in three places** — inline in `index.html#waiver`,
-   again on `legal.html`, and in the source PDF at `~/Downloads/The Ropes/`.
-   Change one and the others go stale. Pick one home.
+7. ~~**Shared CSS**~~ — done. `public/brand.css` holds the tokens, reset,
+   type, banner device, buttons, nav, footer and the components used on more
+   than one page (`.rules`, `.closer`, the `.wcard` clause cards, `.band`).
+   Every page links it; each keeps only its own rules in a `<style>` block.
+   `.stats` was dead CSS and was dropped rather than copied nine times.
+8. **The waiver has one web home: `/waiver`.** Settled 2026-12-27. The inline
+   copy came out of `index.html` and the reproduction came off `legal.html`;
+   both now link to `public/waiver.html`. `legal.html` §15 is a short block
+   pointing there, and its intro and §9 say so too. That leaves two copies,
+   not three: the page, and the source PDF at `~/Downloads/The Ropes/`.
 
    Clause 4 now carries the **under-the-influence declaration** (4.1 fitness
    unchanged, 4.2 not impaired, 4.3 will not ride after drinking and no refund
    if stopped), written 2026-12-27 because `legal.html#conduct` published an
-   alcohol rule that the signed form did not cover. Both HTML copies are done.
+   alcohol rule that the signed form did not cover. The web copy is done.
    **The PDF is not** — `docs/waiver-amendment-2026-12-27.md` holds the exact
    wording and says what must not change with it: no clause is renumbered, so
    5, 6 and the guardian block still match an already-signed form, and no new
@@ -209,6 +214,31 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     This matters beyond the gate: `minor` decides whether a parent counter-
     signs the waiver and whether `src/retention.js` holds the record to 21. It
     used to come from a field nobody had to fill in.
+
+12. **The site is multi-page, not one scrolling page.** Split 2026-12-27 at
+    Tyron's request. Each nav item is its own route, resolved by the assets
+    binding (`/park` → `park.html`), so **no Worker change was needed**:
+    `/park`, `/rates`, `/book`, `/home-towers`, `/visiting`, `/waiver`,
+    plus the existing `/gallery` and `/legal`. `index.html` is now a thin
+    landing page — hero, brand film, ticker and the CTA band — and went
+    from 1176 lines to about 130.
+
+    The booking widget and **all** of its JS live in `public/book.html`.
+    Nothing else loads it.
+
+    `public/nav.js` is shared. The old burger was not a menu — it ran
+    `scrollIntoView('#book')`, which only worked while the site was one
+    page — so it is now a real drawer. The landing page alone carries
+    `.nav--hero`, which keeps the bar transparent and the nav wordmark
+    hidden until scroll so it does not double up with the hero wordmark;
+    content pages show the bar and wordmark from the start.
+
+    **The wordmark is an `<img>` of `public/the-ropes-logo.svg` on every
+    page.** A shared `<symbol>` sprite referenced by `<use href="...svg#id">`
+    was tried first and renders nothing in Chrome, which does not support
+    external `use` references. Inlining the symbol nine times was the only
+    other way to keep CSS colour control, and the wordmark is only ever
+    drawn in blush, so the image wins. Still never a font.
 
 ## Conventions
 
