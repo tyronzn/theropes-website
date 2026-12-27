@@ -113,10 +113,13 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
    must be **at the park for the session** for any under-18, not merely sign
    beforehand.
 
-   **Open, and it affects pricing:** the R150 `ht_child_guest` rate still has
-   no published age band. Tyron said under-13, which with a floor of 12 makes
-   the child rate apply to twelve-year-olds alone. Put to him; the rate line
-   was deliberately left unchanged until he answers.
+   The R150 `ht_child_guest` band is **under 18**, settled 2026-12-27 after
+   his first answer (under-13) would have made it a rate for twelve-year-olds
+   alone. So one age line now runs through everything: 12 to ride at all, and
+   under 18 means the child rate, a parent at the park, their counter-signature
+   and the waiver kept to 21. Published on `/legal#rates`, `/legal#minors`, the
+   home page rate table and the booking widget's own rate cards — four places,
+   because the copy is not shared.
 
    Retention **is** written (`legal.html#data`), to Tyron's rules: booking
    records and signed waivers for three years, and a waiver signed for an
@@ -168,6 +171,12 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     `public/index.html` mirrors the check in `ageOnSlot()` purely to save the
     customer a round trip; the API is the one that counts. `#dob` now carries
     `required`.
+
+    `ht_child_guest` is refused for an 18-or-over date of birth, so the R150
+    rate cannot simply be picked by an adult. **Its reach is one rider.** A
+    booking carries `riders` but a single `dob`, so four riders can still be
+    booked at the child rate against one child's date of birth. Fixing that
+    means per-rider details, which the schema does not have.
 
     This matters beyond the gate: `minor` decides whether a parent counter-
     signs the waiver and whether `src/retention.js` holds the record to 21. It

@@ -86,6 +86,7 @@ rider who turns 12 before the day qualifies. `POST /api/bookings` requires
 | `dob required` | missing or empty |
 | `date of birth invalid` | unparseable, or in the future |
 | `under minimum age` | under 12 on the slot date (carries `minimumAge`) |
+| `child rate is under 18 only` | `ht_child_guest` with an adult date of birth |
 
 `minor` is **derived server-side** and a client-supplied value is ignored,
 because that flag decides whether a parent counter-signs the waiver and

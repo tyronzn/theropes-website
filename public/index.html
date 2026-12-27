@@ -411,7 +411,7 @@ footer a:hover{color:var(--blush)}
       <div class="rate-sub">4 riders per one-hour slot</div>
       <div class="rate-row"><div class="nm">General Public</div><div class="px">R250</div></div>
       <div class="rate-row"><div class="nm">Home Towers' Adult Guests</div><div class="px">R200</div></div>
-      <div class="rate-row"><div class="nm">Home Towers' Guest Children</div><div class="px">R150</div></div>
+      <div class="rate-row"><div class="nm">Home Towers' Guest Children <i>under 18</i></div><div class="px">R150</div></div>
       <p class="rate-foot">Rates per person, per slot</p>
       <p class="rate-foot" style="margin-top:6px">Home Towers member rates are posted in the Home Towers group.</p>
 
@@ -827,12 +827,12 @@ let SLOT_CAP = 4;
 const BLURB = {
   public:         'Anyone riding who is not a Home Towers member or guest.',
   ht_adult_guest: "A Home Towers member's adult guest. Needs group approval.",
-  ht_child_guest: "A Home Towers member's guest child. Needs group approval."
+  ht_child_guest: "A Home Towers member's guest under 18. Needs group approval."
 };
 const SHORT = {
   public:         'General Public',
   ht_adult_guest: 'HT Adult Guest',
-  ht_child_guest: 'HT Guest Child'
+  ht_child_guest: 'HT Guest Child (under 18)'
 };
 
 let RATES = [];
@@ -1039,7 +1039,8 @@ const FRIENDLY = {
   'unknown rate':        'That rider type is no longer available. Pick your rider type again.',
   'dob required':        'We need the rider\'s date of birth before we can take the booking.',
   'date of birth invalid':'That date of birth does not look right. Check it and try again.',
-  'under minimum age':   'Riders must be 12 or older on the day. See the <a href="/legal#whocanride">riding conditions</a>.'
+  'under minimum age':   'Riders must be 12 or older on the day. See the <a href="/legal#whocanride">riding conditions</a>.',
+  'child rate is under 18 only':'The guest child rate is for riders under 18. Pick the adult guest rate instead.'
 };
 
 /* Mirrors ageOn() in src/index.js — reckoned on the day they ride, so someone

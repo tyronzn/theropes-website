@@ -85,6 +85,13 @@ async function createBooking(env, request) {
   if (age < MIN_RIDER_AGE) return json({ error: 'under minimum age', minimumAge: MIN_RIDER_AGE }, 400);
   const isMinor = age < ADULT_AGE;
 
+  // The child rate is published as under-18 only (/legal#rates). Checked on
+  // the lead rider's date of birth, which is the only one a booking carries —
+  // see the note in CLAUDE.md about multi-rider bookings.
+  if (b.rateId === 'ht_child_guest' && !isMinor) {
+    return json({ error: 'child rate is under 18 only', adultAge: ADULT_AGE }, 400);
+  }
+
   const riders = Math.max(1, Math.min(Number(env.SLOT_CAPACITY || 4), Number(b.riders)));
   const boards = Math.max(0, Math.min(riders, Number(b.boards || 0)));
   const passes = Math.max(0, Number(b.dayPasses || 0));
