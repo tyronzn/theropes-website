@@ -20,6 +20,7 @@ and deploys automatically.
 ## Secrets
 
 None are committed. Set each with `npx wrangler secret put NAME`.
+Step-by-step, in the order worth doing them: [docs/going-live.md](docs/going-live.md).
 
 | Secret | Needed for |
 |---|---|
