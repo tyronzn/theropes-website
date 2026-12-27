@@ -101,6 +101,11 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
    riders with totals. Declining releases the seat back to the `Slot` object.
    Still missing: editing or cancelling an ordinary booking, and any view of
    `expired`/`cancelled` history.
+
+   **Staff login** is linked as the last item in the footer's bottom row on
+   all nine public pages, not in the nav, which is customer-facing. The
+   footer is markup repeated per page — `brand.css` styles it but does not
+   hold it — so a footer change is nine edits, not one.
 7. ~~**Shared CSS**~~ — done. `public/brand.css` holds the tokens, reset,
    type, banner device, buttons, nav, footer and the components used on more
    than one page (`.rules`, `.closer`, the `.wcard` clause cards, `.band`).
