@@ -109,6 +109,7 @@ input:focus{outline:none;border-color:var(--blush)}
       <button class="tab" data-tab="day">The Day</button>
       <button class="tab" data-tab="closures">Closed Days</button>
       <button class="tab" data-tab="retention">Retention</button>
+      <button class="tab" data-tab="telegram">Telegram</button>
     </div>
 
     <div class="flag" id="err"></div>
@@ -135,6 +136,31 @@ input:focus{outline:none;border-color:var(--blush)}
     <section id="t-retention" class="hide">
       <div class="card" id="retHead"><p class="empty">Loading…</p></div>
       <div id="retBody"></div>
+    </section>
+
+    <!-- telegram -->
+    <section id="t-telegram" class="hide">
+      <div class="card">
+        <div class="lbl">Step one — point Telegram at the site</div>
+        <p class="empty" style="margin:8px 0 0">Run this once, and again if the bot token ever changes.
+          It registers https://theropes.co.za/api/webhooks/telegram with Telegram.</p>
+        <p style="margin-top:14px"><button class="btn sm" id="tgSetup"><span>Register the webhook</span></button></p>
+        <p class="empty" id="tgSetupMsg" style="margin-top:10px"></p>
+      </div>
+
+      <div class="card" style="margin-top:18px">
+        <div class="lbl">Step two — connect a staff chat</div>
+        <p class="empty" style="margin:8px 0 0">Opens a one-time link. Whoever presses Start in Telegram
+          gets staff commands, so send it to the person, not to a group you do not control.
+          It lasts 15 minutes and works once.</p>
+        <p style="margin-top:14px"><button class="btn sm" id="tgLink"><span>Make a staff link</span></button></p>
+        <p class="empty" id="tgLinkMsg" style="margin-top:10px"></p>
+      </div>
+
+      <div class="card" style="margin-top:18px">
+        <div class="lbl">Connected chats</div>
+        <div id="tgList"><p class="empty">Loading…</p></div>
+      </div>
     </section>
 
     <!-- closures -->
@@ -215,12 +241,13 @@ $('logout').onclick = async () => {
 
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
-  ['pending','day','retention','closures'].forEach(k => $('t-' + k).classList.toggle('hide', k !== t.dataset.tab));
+  ['pending','day','retention','closures','telegram'].forEach(k => $('t-' + k).classList.toggle('hide', k !== t.dataset.tab));
   flag($('err'), '');
   if(t.dataset.tab === 'pending')  loadPending();
   if(t.dataset.tab === 'day')      loadDay();
   if(t.dataset.tab === 'closures') loadClosures();
   if(t.dataset.tab === 'retention') loadRetention();
+  if(t.dataset.tab === 'telegram')  loadTelegram();
 });
 
 /* --------------------------------------------------------------- approvals */
@@ -391,6 +418,50 @@ $('clList').addEventListener('click', async e => {
 });
 
 /* ------------------------------------------------------------- retention */
+
+/* --------------------------------------------------------------- telegram */
+
+async function loadTelegram(){
+  $('tgList').innerHTML = '<p class="empty">Loading\u2026</p>';
+  try {
+    const r = await api('/api/admin/telegram/chats');
+    if(!r.chats.length){ $('tgList').innerHTML = '<p class="empty">No chats connected yet.</p>'; return; }
+    $('tgList').innerHTML = r.chats.map(c =>
+      '<div class="row" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--hair)">' +
+        '<div><b>' + esc(c.role === 'admin' ? 'Staff' : (c.email || 'rider')) + '</b>' +
+          (c.username ? ' <span class="empty">@' + esc(c.username) + '</span>' : '') +
+          '<div class="empty">chat ' + esc(c.chat_id) + (c.last_seen_at ? ' \u00b7 last used ' + esc(c.last_seen_at.slice(0,10)) : '') + '</div>' +
+        '</div>' +
+        '<button class="btn sm ghost" data-unlink="' + esc(c.chat_id) + '"><span>Disconnect</span></button>' +
+      '</div>').join('');
+    document.querySelectorAll('[data-unlink]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try { await api('/api/admin/telegram/chats?chat=' + encodeURIComponent(b.dataset.unlink), {method:'DELETE'}); }
+      finally { loadTelegram(); }
+    });
+  } catch(e){ $('tgList').innerHTML = '<p class="empty">' + esc(e.message) + '</p>'; }
+}
+
+$('tgSetup').onclick = async () => {
+  const btn = $('tgSetup'), msg = $('tgSetupMsg');
+  btn.disabled = true; msg.textContent = 'Asking Telegram\u2026';
+  try {
+    const r = await api('/api/admin/telegram/setup', {method:'POST'});
+    msg.textContent = 'Done \u2014 @' + (r.bot || 'the bot') + ' now delivers to ' + r.url;
+  } catch(e){ msg.textContent = e.message; }
+  finally { btn.disabled = false; }
+};
+
+$('tgLink').onclick = async () => {
+  const btn = $('tgLink'), msg = $('tgLinkMsg');
+  btn.disabled = true; msg.textContent = 'Making a link\u2026';
+  try {
+    const r = await api('/api/admin/telegram/link', {method:'POST'});
+    msg.innerHTML = 'Open within ' + r.minutes + ' minutes, once: <b>' + esc(r.url) + '</b>';
+    window.open(r.url, '_blank', 'noopener');
+  } catch(e){ msg.textContent = e.message; }
+  finally { btn.disabled = false; }
+};
 
 async function loadRetention(){
   $('retHead').innerHTML = '<p class="empty">Loading…</p>';

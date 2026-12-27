@@ -99,8 +99,9 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
    gated by the `ADMIN_PASSWORD` secret; handlers in `src/admin.js`. Approves
    and declines Home Towers guests, closes and re-opens days, and lists a day's
    riders with totals. Declining releases the seat back to the `Slot` object.
-   Still missing: editing or cancelling an ordinary booking, and any view of
-   `expired`/`cancelled` history.
+   Cancelling an ordinary booking is now built — `POST /api/admin/bookings/
+   :id/cancel`, which releases the seat. Still missing: editing one, and any
+   view of `expired`/`cancelled` history.
 
    **Staff login** is linked as the last item in the footer's bottom row on
    all nine public pages, not in the nav, which is customer-facing. The
@@ -287,6 +288,45 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     public rate card, so it stays. And the nav collapse breakpoint moved
     **980px → 1100px** in both `brand.css` and `nav.js`: a ninth item made
     the bar wrap between those widths. Change the two together.
+
+14. **Telegram bot — built, mute until a token is set.** `src/telegram.js`,
+    webhook at `/api/webhooks/telegram`. Staff run the day from a chat;
+    riders see their own bookings and ask staff to cancel one. Asked for
+    2026-12-27.
+
+    **Nobody types a password into a chat.** Both roles bind the same way: a
+    one-time deep link, made on a page they are already signed in to — the
+    admin view's **Telegram** tab for staff, the Telegram block on `/account`
+    for a rider. The token says which role it grants, is stored as a SHA-256
+    hash, is burned on use and lasts 15 minutes. A chat nobody bound can do
+    nothing but read the help.
+
+    The webhook's `secret_token` is **derived from the bot token**
+    (`sha256('tr-telegram:' + token)`), so there is no second secret to set.
+    Telegram stamps every delivery with it; anything without it gets 403.
+    `/api/admin/telegram/setup` calls `setWebhook`, so the token is never
+    retyped after `wrangler secret put`.
+
+    **`src/bookingops.js` is new and exists for one reason.** Approve,
+    decline and cancel are now reachable from two front ends, and the rule
+    that must never be written twice is that *the seat goes back to the Slot
+    object before the row is updated*. Both the admin API and the bot import
+    it. Don't reimplement either in a third place.
+
+    **Riders cannot cancel their own booking.** `/cancel` from a rider logs
+    `cancel_requested` and messages staff; it changes nothing. Inside 24
+    hours the published policy allows a move but not a refund, outside it a
+    refund is owed, and that is not a decision a chat command makes on
+    Tyron's behalf. Refunds are not automated anywhere in this codebase.
+
+    Staff are messaged automatically when a Home Towers guest booking lands
+    in `awaiting_approval`, wrapped in try/catch — a bot that is down must
+    never stop a paid booking settling.
+
+    Tested with a stubbed token: webhook auth (403 both ways), invite burn
+    and replay refusal, role separation (a rider's `/approve` does nothing),
+    and every staff command's effect on D1. Only the replies failed, which is
+    all a fake token can do.
 
 ## Conventions
 

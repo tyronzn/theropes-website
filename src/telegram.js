@@ -1,0 +1,416 @@
+/**
+ * Telegram bot — staff manage the day, riders see and question their own
+ * bookings.
+ *
+ * Nobody types a password into a chat window. Both roles bind the same way:
+ * a one-time deep link, generated from a page they are already signed in to
+ * (/admin for staff, /account for a rider), carries a token that says which
+ * role it grants. The bot burns the token and remembers the chat. A chat
+ * that has never been bound can do nothing but ask for help.
+ *
+ * The bot is not a second source of truth. Approving, declining and
+ * cancelling call the same functions as the admin web view, so the rule that
+ * matters — a declined or cancelled seat goes back to the Slot object — is
+ * written once.
+ *
+ * Refunds are deliberately NOT automated. /legal#cancellations is a promise
+ * about money; a rider asking to cancel raises it with staff rather than
+ * moving it. The bot tells both sides exactly that.
+ */
+
+import { decideBooking, cancelBooking } from './bookingops.js';
+
+const enc = new TextEncoder();
+const INVITE_MINUTES = 15;
+const API = 'https://api.telegram.org/bot';
+
+const now = () => new Date().toISOString();
+const plus = ms => new Date(Date.now() + ms).toISOString();
+
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf)))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+async function sha256hex(s) {
+  const d = await crypto.subtle.digest('SHA-256', enc.encode(s));
+  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function log(env, bookingId, kind, detail) {
+  await env.DB.prepare('INSERT INTO event_log (booking_id,kind,detail,created_at) VALUES (?,?,?,?)')
+    .bind(bookingId, kind, detail ? JSON.stringify(detail) : null, now()).run();
+}
+
+/* -------------------------------------------------------------- bot API */
+
+async function tg(env, method, body) {
+  const res = await fetch(`${API}${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!j.ok) console.error('telegram', method, res.status, JSON.stringify(j).slice(0, 300));
+  return j;
+}
+
+const say = (env, chatId, text) =>
+  tg(env, 'sendMessage', { chat_id: chatId, text, disable_web_page_preview: true });
+
+/**
+ * Telegram is told to stamp every delivery with this, and anything without it
+ * is not Telegram. Derived from the bot token so there is no second secret to
+ * set and forget.
+ */
+export const webhookSecret = env => sha256hex('tr-telegram:' + env.TELEGRAM_BOT_TOKEN);
+
+let cachedUsername = null;
+async function botUsername(env) {
+  if (cachedUsername) return cachedUsername;
+  const me = await tg(env, 'getMe', {});
+  cachedUsername = me?.result?.username || null;
+  return cachedUsername;
+}
+
+/* ------------------------------------------------------------- invites */
+
+/** A one-time deep link that binds whichever chat follows it. */
+export async function createInvite(env, role, customerId = null) {
+  if (!env.TELEGRAM_BOT_TOKEN) return { error: 'the bot is not set up yet' };
+  const user = await botUsername(env);
+  if (!user) return { error: 'the bot token was rejected by Telegram' };
+
+  const token = b64url(crypto.getRandomValues(new Uint8Array(24)));   // 32 chars, fits ?start=
+  await env.DB.prepare(
+    'INSERT INTO telegram_invite (token_hash,role,customer_id,expires_at,used_at,created_at) VALUES (?,?,?,?,NULL,?)')
+    .bind(await sha256hex(token), role, customerId, plus(INVITE_MINUTES * 60_000), now()).run();
+
+  return { url: `https://t.me/${user}?start=${token}`, minutes: INVITE_MINUTES };
+}
+
+async function redeem(env, chatId, username, token) {
+  const hash = await sha256hex(token);
+  const inv = await env.DB.prepare(
+    'SELECT token_hash,role,customer_id,expires_at,used_at FROM telegram_invite WHERE token_hash=?')
+    .bind(hash).first();
+  if (!inv || inv.used_at || inv.expires_at <= now()) return null;
+
+  const burn = await env.DB.prepare(
+    'UPDATE telegram_invite SET used_at=? WHERE token_hash=? AND used_at IS NULL')
+    .bind(now(), hash).run();
+  if (!burn.meta.changes) return null;
+
+  await env.DB.prepare(
+    `INSERT INTO telegram_link (chat_id,role,customer_id,username,created_at,last_seen_at)
+     VALUES (?,?,?,?,?,?)
+     ON CONFLICT(chat_id) DO UPDATE SET role=excluded.role, customer_id=excluded.customer_id,
+                                        username=excluded.username, last_seen_at=excluded.last_seen_at`)
+    .bind(String(chatId), inv.role, inv.customer_id, username || null, now(), now()).run();
+
+  await log(env, null, 'telegram_linked', { role: inv.role, chat: String(chatId) });
+  return inv;
+}
+
+/* ----------------------------------------------------------- formatting */
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function shortDate(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return `${DAYS[dt.getUTCDay()]} ${d} ${MONTHS[m - 1]} ${y}`;
+}
+const hhmm = h => String(h).padStart(2, '0') + ':00';
+const slotOf = b => `${shortDate(b.slot_date)}, ${hhmm(b.slot_hour)}-${hhmm(b.slot_hour + 1)}`;
+const rand = c => c ? 'R' + (c / 100).toFixed(0) : 'no charge';
+const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+
+const STATUS = {
+  confirmed: 'confirmed', paid: 'paid', awaiting_approval: 'awaiting approval',
+  awaiting_payment: 'payment not finished', cancelled: 'cancelled',
+  expired: 'expired', held: 'holding',
+};
+
+function bookingLine(b) {
+  const bits = [b.rate_label, `${b.riders} rider${b.riders === 1 ? '' : 's'}`];
+  if (b.boards) bits.push(`${b.boards} board${b.boards === 1 ? '' : 's'}`);
+  if (b.day_passes) bits.push(`${b.day_passes} day pass${b.day_passes === 1 ? '' : 'es'}`);
+  return `${b.id} — ${slotOf(b)}\n  ${bits.join(' · ')} · ${rand(b.amount_cents)} · ${STATUS[b.status] || b.status}`;
+}
+
+/* -------------------------------------------------------- admin commands */
+
+async function adminDay(env, chatId, date) {
+  const { results } = await env.DB.prepare(
+    `SELECT b.id,b.status,b.slot_hour,b.riders,b.boards,b.day_passes,b.amount_cents,
+            b.name,b.phone,b.minor,b.indemnity_status,r.label AS rate_label
+       FROM booking b JOIN rate r ON r.id=b.rate_id
+      WHERE b.slot_date=? AND b.status IN ('awaiting_payment','paid','awaiting_approval','confirmed')
+      ORDER BY b.slot_hour, b.created_at`).bind(date).all();
+
+  const closed = await env.DB.prepare('SELECT reason FROM closure WHERE day=?').bind(date).first();
+  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+  const head = [`${shortDate(date)}`];
+  if (closed) head.push(`CLOSED${closed.reason ? ' — ' + closed.reason : ''}`);
+  else if (weekday === Number(env.CLOSED_WEEKDAY || 1)) head.push('Closed (weekly closed day)');
+
+  if (!results.length) return say(env, chatId, head.join('\n') + '\n\nNobody booked.');
+
+  const riders = results.filter(b => b.status === 'confirmed').reduce((n, b) => n + b.riders, 0);
+  const takings = results.filter(b => ['confirmed', 'paid'].includes(b.status))
+    .reduce((n, b) => n + b.amount_cents, 0);
+
+  const lines = results.map(b =>
+    `${hhmm(b.slot_hour)}  ${b.name}${b.minor ? ' (under 18)' : ''}\n` +
+    `  ${b.id} · ${b.riders} rider${b.riders === 1 ? '' : 's'} · ${b.rate_label} · ${STATUS[b.status] || b.status}\n` +
+    `  ${b.phone} · indemnity ${b.indemnity_status}`);
+
+  return say(env, chatId,
+    `${head.join('\n')}\n\n${lines.join('\n\n')}\n\n` +
+    `${results.length} booking${results.length === 1 ? '' : 's'} · ${riders} confirmed rider${riders === 1 ? '' : 's'} · ${rand(takings)} taken`);
+}
+
+async function adminPending(env, chatId) {
+  const { results } = await env.DB.prepare(
+    `SELECT b.id,b.slot_date,b.slot_hour,b.riders,b.boards,b.day_passes,b.amount_cents,
+            b.name,b.phone,b.status,r.label AS rate_label
+       FROM booking b JOIN rate r ON r.id=b.rate_id
+      WHERE b.status='awaiting_approval' ORDER BY b.slot_date,b.slot_hour`).all();
+  if (!results.length) return say(env, chatId, 'Nothing waiting on approval.');
+  return say(env, chatId,
+    'Waiting on approval:\n\n' +
+    results.map(b => `${bookingLine(b)}\n  ${b.name} · ${b.phone}`).join('\n\n') +
+    '\n\nApprove with /approve <ref>, turn down with /decline <ref>.');
+}
+
+/* ----------------------------------------------------- customer commands */
+
+async function myBookings(env, chatId, customerId) {
+  const c = await env.DB.prepare('SELECT email,name FROM customer WHERE id=?').bind(customerId).first();
+  if (!c) return say(env, chatId, 'That account no longer exists. Reconnect from theropes.co.za/account.');
+
+  const { results } = await env.DB.prepare(
+    `SELECT b.id,b.status,b.slot_date,b.slot_hour,b.riders,b.boards,b.day_passes,
+            b.amount_cents,r.label AS rate_label
+       FROM booking b JOIN rate r ON r.id=b.rate_id
+      WHERE lower(b.email)=? ORDER BY b.slot_date DESC, b.slot_hour DESC`).bind(c.email).all();
+  if (!results.length)
+    return say(env, chatId, 'Nothing booked yet. Grab a slot at theropes.co.za/book');
+
+  const today = new Date().toISOString().slice(0, 10);
+  const live = ['confirmed', 'paid', 'awaiting_approval', 'awaiting_payment', 'held'];
+  const up = results.filter(b => b.slot_date >= today && live.includes(b.status))
+    .sort((a, b) => a.slot_date.localeCompare(b.slot_date) || a.slot_hour - b.slot_hour);
+  const past = results.filter(b => !up.includes(b)).slice(0, 10);
+
+  const parts = [];
+  if (up.length) parts.push('COMING UP\n\n' + up.map(bookingLine).join('\n\n'));
+  if (past.length) parts.push('EARLIER\n\n' + past.map(bookingLine).join('\n\n'));
+  return say(env, chatId, parts.join('\n\n') +
+    '\n\nNeed to change one? /cancel <ref> puts it to staff.');
+}
+
+/**
+ * A rider cannot cancel their own booking here. Within 24 hours the published
+ * policy allows a move but not a refund, and outside it a refund is owed —
+ * neither is a decision a chat command should make on Tyron's behalf.
+ */
+async function requestCancel(env, chatId, customerId, ref) {
+  const c = await env.DB.prepare('SELECT email,name FROM customer WHERE id=?').bind(customerId).first();
+  const b = await env.DB.prepare(
+    `SELECT b.*, r.label AS rate_label FROM booking b JOIN rate r ON r.id=b.rate_id
+      WHERE b.id=? AND lower(b.email)=?`).bind(ref, c?.email || '').first();
+  if (!b) return say(env, chatId, `No booking ${ref} on your account. /bookings lists them.`);
+  if (['cancelled', 'expired'].includes(b.status))
+    return say(env, chatId, `${ref} is already ${STATUS[b.status]}.`);
+
+  await log(env, ref, 'cancel_requested', { by: 'customer', chat: String(chatId) });
+  await notifyAdmins(env,
+    `Cancellation asked for\n\n${bookingLine(b)}\n  ${b.name} · ${b.phone} · ${b.email}\n\n` +
+    `Cancel it with /cancel ${ref}, or talk to them first.`);
+
+  return say(env, chatId,
+    `Asked staff to cancel ${ref}.\n\n${slotOf(b)}\n\n` +
+    'They will come back to you. What you get back depends on how much notice you have given — ' +
+    'the rules are at theropes.co.za/legal#cancellations');
+}
+
+export async function notifyAdmins(env, text) {
+  if (!env.TELEGRAM_BOT_TOKEN) return 0;
+  const { results } = await env.DB.prepare("SELECT chat_id FROM telegram_link WHERE role='admin'").all();
+  for (const r of results) await say(env, r.chat_id, text);
+  return results.length;
+}
+
+/* ------------------------------------------------------------- dispatch */
+
+const ADMIN_HELP =
+  'Staff commands\n\n' +
+  '/today — who is riding today\n' +
+  '/day YYYY-MM-DD — any other day\n' +
+  '/pending — Home Towers guests waiting\n' +
+  '/approve <ref> — let a guest booking through\n' +
+  '/decline <ref> — turn it down and free the seat\n' +
+  '/cancel <ref> — cancel any booking and free the seat\n' +
+  '/close YYYY-MM-DD [reason] — shut a day\n' +
+  '/open YYYY-MM-DD — open it again\n' +
+  '/whoami — what this chat is bound to\n\n' +
+  'Refunds are not automated. Cancelling frees the seat; the money is yours to settle.';
+
+const GUEST_HELP =
+  'Your bookings\n\n' +
+  '/bookings — what you have coming up, and what you have ridden\n' +
+  '/cancel <ref> — ask staff to cancel one\n' +
+  '/whoami — what this chat is bound to\n\n' +
+  'Book a slot at theropes.co.za/book';
+
+async function dispatch(env, msg) {
+  const chatId = msg.chat?.id;
+  if (!chatId) return;
+  const text = (msg.text || '').trim();
+  if (!text.startsWith('/')) return;
+
+  const [rawCmd, ...args] = text.split(/\s+/);
+  const cmd = rawCmd.split('@')[0].toLowerCase();
+  const link = await env.DB.prepare('SELECT role,customer_id FROM telegram_link WHERE chat_id=?')
+    .bind(String(chatId)).first();
+
+  if (cmd === '/start') {
+    if (args[0]) {
+      const inv = await redeem(env, chatId, msg.from?.username, args[0]);
+      if (!inv) return say(env, chatId,
+        'That link has expired or has already been used. Generate a fresh one from the website.');
+      return say(env, chatId, inv.role === 'admin'
+        ? 'Connected as staff.\n\n' + ADMIN_HELP
+        : 'Connected.\n\n' + GUEST_HELP);
+    }
+    if (link) return say(env, chatId, link.role === 'admin' ? ADMIN_HELP : GUEST_HELP);
+    return say(env, chatId,
+      'This bot only talks to people it knows.\n\n' +
+      'Riders: open theropes.co.za/account, sign in, and press Connect Telegram.\n' +
+      'Staff: the same button is on theropes.co.za/admin.');
+  }
+
+  if (!link) return say(env, chatId, 'Connect this chat first — send /start.');
+  await env.DB.prepare('UPDATE telegram_link SET last_seen_at=? WHERE chat_id=?')
+    .bind(now(), String(chatId)).run();
+
+  if (cmd === '/help') return say(env, chatId, link.role === 'admin' ? ADMIN_HELP : GUEST_HELP);
+  if (cmd === '/whoami') {
+    if (link.role === 'admin') return say(env, chatId, 'This chat is bound as staff.');
+    const c = await env.DB.prepare('SELECT email FROM customer WHERE id=?').bind(link.customer_id).first();
+    return say(env, chatId, `This chat is bound to ${c?.email || 'an account that no longer exists'}.`);
+  }
+
+  /* ---- rider ---- */
+  if (link.role !== 'admin') {
+    if (cmd === '/bookings') return myBookings(env, chatId, link.customer_id);
+    if (cmd === '/cancel') {
+      if (!args[0]) return say(env, chatId, 'Which one? /cancel TR-12345');
+      return requestCancel(env, chatId, link.customer_id, args[0].toUpperCase());
+    }
+    return say(env, chatId, GUEST_HELP);
+  }
+
+  /* ---- staff ---- */
+  if (cmd === '/today') return adminDay(env, chatId, new Date().toISOString().slice(0, 10));
+  if (cmd === '/day') {
+    if (!isDate(args[0])) return say(env, chatId, 'Which day? /day 2027-01-16');
+    return adminDay(env, chatId, args[0]);
+  }
+  if (cmd === '/pending') return adminPending(env, chatId);
+
+  if (cmd === '/approve' || cmd === '/decline') {
+    if (!args[0]) return say(env, chatId, `Which one? ${cmd} TR-12345`);
+    const r = await decideBooking(env, args[0].toUpperCase(), cmd === '/approve');
+    if (!r.ok) return say(env, chatId, `${args[0].toUpperCase()}: ${r.error}`);
+    await tellRider(env, r.booking, cmd === '/approve'
+      ? `Good news — ${r.id} is approved.\n\n${slotOf(r.booking)}\n\nSee you on the water.`
+      : `${r.id} was not approved.\n\n${slotOf(r.booking)}\n\n` +
+        'An unapproved Home Towers guest booking is refunded in full — staff will sort that out.');
+    return say(env, chatId, `${r.id} is ${r.status}.` +
+      (cmd === '/decline' ? ' Seat released. Remember the full refund.' : ''));
+  }
+
+  if (cmd === '/cancel') {
+    if (!args[0]) return say(env, chatId, 'Which one? /cancel TR-12345');
+    const r = await cancelBooking(env, args[0].toUpperCase());
+    if (!r.ok) return say(env, chatId, `${args[0].toUpperCase()}: ${r.error}`);
+    await tellRider(env, r.booking,
+      `${r.id} has been cancelled.\n\n${slotOf(r.booking)}\n\n` +
+      'Staff will be in touch about anything owed — theropes.co.za/legal#cancellations');
+    return say(env, chatId,
+      `${r.id} cancelled and the seat is back. Any refund is yours to settle — see /legal#cancellations.`);
+  }
+
+  if (cmd === '/close') {
+    if (!isDate(args[0])) return say(env, chatId, 'Which day? /close 2027-01-16 weather');
+    const reason = args.slice(1).join(' ') || null;
+    const booked = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM booking WHERE slot_date=?
+        AND status IN ('confirmed','awaiting_approval','paid')`).bind(args[0]).first();
+    await env.DB.prepare('INSERT OR REPLACE INTO closure (day,reason) VALUES (?,?)')
+      .bind(args[0], reason).run();
+    await log(env, null, 'day_closed', { day: args[0], reason, existing: booked?.n || 0, via: 'telegram' });
+    return say(env, chatId, `${shortDate(args[0])} is closed.` +
+      (booked?.n ? `\n\nWarning: ${booked.n} booking${booked.n === 1 ? '' : 's'} already on that day. Closing does not cancel them.` : ''));
+  }
+
+  if (cmd === '/open') {
+    if (!isDate(args[0])) return say(env, chatId, 'Which day? /open 2027-01-16');
+    await env.DB.prepare('DELETE FROM closure WHERE day=?').bind(args[0]).run();
+    await log(env, null, 'day_opened', { day: args[0], via: 'telegram' });
+    return say(env, chatId, `${shortDate(args[0])} is open again.`);
+  }
+
+  return say(env, chatId, ADMIN_HELP);
+}
+
+/** Message the rider's own chat, if they have ever connected one. */
+async function tellRider(env, booking, text) {
+  if (!booking?.email) return;
+  const row = await env.DB.prepare(
+    `SELECT l.chat_id FROM telegram_link l JOIN customer c ON c.id=l.customer_id
+      WHERE l.role='customer' AND lower(c.email)=?`).bind(String(booking.email).toLowerCase()).first();
+  if (row) await say(env, row.chat_id, text);
+}
+
+export async function handleTelegramWebhook(env, request) {
+  // Always 200. Telegram retries anything else, and a retry storm on a bug
+  // is worse than a dropped message.
+  const ok = () => new Response('ok');
+  if (!env.TELEGRAM_BOT_TOKEN) return ok();
+
+  const given = request.headers.get('X-Telegram-Bot-Api-Secret-Token') || '';
+  if (given !== await webhookSecret(env)) return new Response('forbidden', { status: 403 });
+
+  try {
+    const update = await request.json();
+    const msg = update.message || update.edited_message;
+    if (msg) await dispatch(env, msg);
+  } catch (e) {
+    console.error('telegram dispatch', e);
+  }
+  return ok();
+}
+
+/** Point Telegram at us. Called from the admin view so no token is retyped. */
+export async function registerWebhook(env) {
+  if (!env.TELEGRAM_BOT_TOKEN) return { ok: false, error: 'TELEGRAM_BOT_TOKEN is not set' };
+  const url = `${env.PUBLIC_ORIGIN}/api/webhooks/telegram`;
+  const r = await tg(env, 'setWebhook', {
+    url,
+    secret_token: await webhookSecret(env),
+    allowed_updates: ['message'],
+    drop_pending_updates: true,
+  });
+  if (!r.ok) return { ok: false, error: r.description || 'Telegram refused the webhook' };
+  const me = await tg(env, 'getMe', {});
+  return { ok: true, url, bot: me?.result?.username || null };
+}
+
+/** Housekeeping, on the five-minute cron. */
+export async function sweepInvites(env) {
+  const r = await env.DB.prepare('DELETE FROM telegram_invite WHERE expires_at < ?').bind(now()).run();
+  return r.meta.changes || 0;
+}

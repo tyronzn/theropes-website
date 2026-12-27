@@ -18,6 +18,7 @@
  */
 
 import { send, loginLinkHtml } from './email.js';
+import { createInvite } from './telegram.js';
 
 const enc = new TextEncoder();
 const COOKIE = 'tr_customer';
@@ -207,6 +208,7 @@ async function myBookings(env, me) {
  * that outlive somebody's wish to close an account. The page says so.
  */
 async function deleteAccount(env, me) {
+  await env.DB.prepare('DELETE FROM telegram_link WHERE customer_id=?').bind(me.id).run();
   await env.DB.prepare('DELETE FROM customer_session WHERE customer_id=?').bind(me.id).run();
   await env.DB.prepare('DELETE FROM login_token WHERE email=?').bind(me.email).run();
   await env.DB.prepare('DELETE FROM customer WHERE id=?').bind(me.id).run();
@@ -234,6 +236,19 @@ export async function handleAccount(env, request, url) {
   if (p === '/api/me' && m === 'GET')
     return json({ email: me.email, name: me.name, phone: me.phone, since: me.created_at });
   if (p === '/api/me/bookings' && m === 'GET') return myBookings(env, me);
+  if (p === '/api/me/telegram-link' && m === 'POST') {
+    const r = await createInvite(env, 'customer', me.id);
+    return r.error ? json({ error: r.error }, 503) : json(r);
+  }
+  if (p === '/api/me/telegram' && m === 'DELETE') {
+    await env.DB.prepare('DELETE FROM telegram_link WHERE customer_id=?').bind(me.id).run();
+    return json({ ok: true });
+  }
+  if (p === '/api/me/telegram' && m === 'GET') {
+    const row = await env.DB.prepare(
+      'SELECT username,created_at FROM telegram_link WHERE customer_id=?').bind(me.id).first();
+    return json({ connected: !!row, username: row?.username || null });
+  }
   if (p === '/api/me' && m === 'DELETE') return deleteAccount(env, me);
 
   return json({ error: 'not found' }, 404);

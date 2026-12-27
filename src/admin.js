@@ -13,6 +13,8 @@
  */
 
 import { assess } from './retention.js';
+import { decideBooking, cancelBooking } from './bookingops.js';
+import { createInvite, registerWebhook } from './telegram.js';
 
 const enc = new TextEncoder();
 const COOKIE = 'tr_admin';
@@ -163,23 +165,9 @@ async function pending(env) {
 }
 
 async function decide(env, bookingId, approve) {
-  const b = await env.DB.prepare('SELECT * FROM booking WHERE id=?').bind(bookingId).first();
-  if (!b) return json({ error: 'not found' }, 404);
-  if (b.status !== 'awaiting_approval') return json({ error: `booking is ${b.status}` }, 409);
-
-  if (approve) {
-    await env.DB.prepare("UPDATE booking SET status='confirmed',updated_at=? WHERE id=?")
-      .bind(now(), bookingId).run();
-    await log(env, bookingId, 'approved');
-  } else {
-    // Hand the seat back before anything else — a declined guest must not
-    // keep holding capacity in the Slot object.
-    await askSlot(env, slotKey(b.slot_date, b.slot_hour), { action: 'release', bookingId });
-    await env.DB.prepare("UPDATE booking SET status='cancelled',updated_at=? WHERE id=?")
-      .bind(now(), bookingId).run();
-    await log(env, bookingId, 'declined');
-  }
-  return json({ ok: true, id: bookingId, status: approve ? 'confirmed' : 'cancelled' });
+  const r = await decideBooking(env, bookingId, approve);
+  if (!r.ok) return json({ error: r.error }, r.code);
+  return json({ ok: true, id: r.id, status: r.status });
 }
 
 async function closures(env) {
@@ -235,8 +223,37 @@ export async function handleAdmin(env, request, url) {
   if (p === '/api/admin/closures' && m === 'POST') return closeDay(env, request);
   if (p === '/api/admin/closures' && m === 'DELETE') return openDay(env, url);
 
+  if (p === '/api/admin/telegram/link' && m === 'POST') {
+    const r = await createInvite(env, 'admin');
+    return r.error ? json({ error: r.error }, 503) : json(r);
+  }
+  if (p === '/api/admin/telegram/chats' && m === 'GET') {
+    const { results } = await env.DB.prepare(
+      `SELECT l.chat_id,l.role,l.username,l.created_at,l.last_seen_at,c.email
+         FROM telegram_link l LEFT JOIN customer c ON c.id = l.customer_id
+        ORDER BY l.role, l.created_at`).all();
+    return json({ chats: results });
+  }
+  if (p === '/api/admin/telegram/chats' && m === 'DELETE') {
+    const id = url.searchParams.get('chat');
+    if (!id) return json({ error: 'chat required' }, 400);
+    await env.DB.prepare('DELETE FROM telegram_link WHERE chat_id=?').bind(id).run();
+    await log(env, null, 'telegram_unlinked', { chat: id });
+    return json({ ok: true });
+  }
+  if (p === '/api/admin/telegram/setup' && m === 'POST') {
+    const r = await registerWebhook(env);
+    return r.ok ? json(r) : json({ error: r.error }, 503);
+  }
+
   const decision = p.match(/^\/api\/admin\/bookings\/([^/]+)\/(approve|decline)$/);
   if (decision && m === 'POST') return decide(env, decision[1], decision[2] === 'approve');
+
+  const kill = p.match(/^\/api\/admin\/bookings\/([^/]+)\/cancel$/);
+  if (kill && m === 'POST') {
+    const r = await cancelBooking(env, kill[1]);
+    return r.ok ? json({ ok: true, id: r.id, status: r.status }) : json({ error: r.error }, r.code);
+  }
 
   return json({ error: 'not found' }, 404);
 }

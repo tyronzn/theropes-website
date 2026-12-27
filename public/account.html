@@ -111,6 +111,17 @@
         <span><span id="whoEmail"></span> · <button class="linkish" id="signOut" type="button">Sign out</button></span>
       </div>
       <div id="list"></div>
+      <div class="grp" id="tgBlock" style="margin-top:46px;border-top:1px solid var(--hair);padding-top:26px">
+        <h3>Telegram</h3>
+        <p class="sub" id="tgState">Checking…</p>
+        <p style="margin-top:16px">
+          <button class="btn btn-ghost btn-sm" id="tgConnect" type="button"><span>Connect Telegram</span></button>
+          <button class="linkish hide" id="tgForget" type="button" style="margin-left:16px">Disconnect</button>
+        </p>
+        <p class="note" style="margin-top:14px;max-width:60ch">Connecting lets you check your bookings
+          from Telegram and ask staff to cancel one. The link works once and lasts 15 minutes.</p>
+      </div>
+
       <div class="danger">
         <h3 style="font-family:var(--f-cond);font-weight:700;font-size:16px;text-transform:uppercase;letter-spacing:.06em;color:var(--blush);margin:0 0 10px">Closing your account</h3>
         <p>Deleting your account removes your details and signs you out everywhere. It does not delete
@@ -238,6 +249,7 @@ async function load() {
 
   const bres = await fetch('/api/me/bookings', { headers: { Accept: 'application/json' } });
   render(bres.ok ? (await bres.json()).bookings : []);
+  tgState();
 }
 
 function showSignedOut(message) {
@@ -282,6 +294,34 @@ $('#linkForm').addEventListener('submit', async e => {
     btn.disabled = false;
     btn.querySelector('span').textContent = 'Email me a link';
   }
+});
+
+async function tgState() {
+  const res = await fetch('/api/me/telegram');
+  if (!res.ok) return;
+  const t = await res.json();
+  $('#tgState').textContent = t.connected
+    ? 'Connected' + (t.username ? ' as @' + t.username : '') + '.'
+    : 'Not connected.';
+  $('#tgConnect').classList.toggle('hide', t.connected);
+  $('#tgForget').classList.toggle('hide', !t.connected);
+}
+
+$('#tgConnect').addEventListener('click', async () => {
+  const btn = $('#tgConnect');
+  btn.disabled = true;
+  const res = await fetch('/api/me/telegram-link', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  btn.disabled = false;
+  if (!res.ok) { $('#tgState').textContent = data.error || 'Could not make a link just now.'; return; }
+  $('#tgState').textContent = 'Opening Telegram— press Start in the chat. The link lasts '
+    + data.minutes + ' minutes.';
+  window.open(data.url, '_blank', 'noopener');
+});
+
+$('#tgForget').addEventListener('click', async () => {
+  await fetch('/api/me/telegram', { method: 'DELETE' });
+  tgState();
 });
 
 $('#signOut').addEventListener('click', async () => {

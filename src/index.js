@@ -3,6 +3,7 @@ import { provider } from './payments/index.js';
 import { sendIndemnity, parseConnectEvent } from './docusign.js';
 import { send, confirmationHtml } from './email.js';
 import { handleAccount, verifyLink, sweepAccountTokens } from './account.js';
+import { handleTelegramWebhook, notifyAdmins, sweepInvites } from './telegram.js';
 import { handleAdmin } from './admin.js';
 import { purge } from './retention.js';
 
@@ -156,6 +157,21 @@ async function finalise(env, bookingId) {
     .bind(status, now(), bookingId).run();
   await log(env, bookingId, status);
 
+  // A Home Towers guest cannot ride until somebody says yes, so the people
+  // who say yes should not have to go looking. Best effort: a bot that is
+  // not set up, or is down, must never block a paid booking from settling.
+  if (status === 'awaiting_approval') {
+    try {
+      await notifyAdmins(env,
+        `New Home Towers guest booking to approve\n\n` +
+        `${b.id} - ${b.slot_date} at ${String(b.slot_hour).padStart(2, '0')}:00\n` +
+        `${b.riders} rider(s) - ${b.name} - ${b.phone}\n\n` +
+        `/approve ${b.id}  or  /decline ${b.id}`);
+    } catch (e) {
+      await log(env, bookingId, 'telegram_notify_failed', { message: String(e) });
+    }
+  }
+
   try {
     const envelopeId = await sendIndemnity(env, b);
     await env.DB.prepare('UPDATE booking SET envelope_id=?,indemnity_status=?,updated_at=? WHERE id=?')
@@ -210,6 +226,7 @@ export default {
         if (p === '/api/bookings' && request.method === 'POST') return await createBooking(env, request);
         if (p === '/api/webhooks/payment' && request.method === 'POST') return await paymentWebhook(env, request);
         if (p === '/api/webhooks/docusign' && request.method === 'POST') return await docusignWebhook(env, request);
+        if (p === '/api/webhooks/telegram' && request.method === 'POST') return await handleTelegramWebhook(env, request);
         if (p.startsWith('/api/bookings/') && request.method === 'GET') {
           const b = await env.DB.prepare(
             'SELECT id,status,slot_date,slot_hour,riders,amount_cents,indemnity_status FROM booking WHERE id=?')
@@ -258,6 +275,7 @@ export default {
     // Lapsed sign-in links and sessions go the same way as lapsed holds.
     // Not a retention matter — pure housekeeping, so it runs dry-run or not.
     await sweepAccountTokens(env);
+    await sweepInvites(env);
 
     const { results } = await env.DB.prepare(
       "SELECT id,slot_key,riders FROM booking WHERE status='awaiting_payment' AND hold_expires_at < ?")
