@@ -289,10 +289,15 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     **980px → 1100px** in both `brand.css` and `nav.js`: a ninth item made
     the bar wrap between those widths. Change the two together.
 
-14. **Telegram bot — built, mute until a token is set.** `src/telegram.js`,
-    webhook at `/api/webhooks/telegram`. Staff run the day from a chat;
-    riders see their own bookings and ask staff to cancel one. Asked for
-    2026-12-27.
+14. **Telegram bot — live.** `src/telegram.js`, webhook at
+    `/api/webhooks/telegram`. Staff run the day from a chat; riders see their
+    own bookings and ask staff to cancel one. Asked for 2026-12-27 and armed
+    the same day: `@TheRopesWakeParkBot`, `TELEGRAM_BOT_TOKEN` set, webhook
+    registered from the admin view, Tyron's own chat bound as staff, and
+    `/today` answered from production. Its avatar is
+    `public/the-ropes-logo-512.png` — the wordmark rendered square on ink,
+    sized to survive Telegram's circular crop, since Telegram will not take
+    the SVG.
 
     **Nobody types a password into a chat.** Both roles bind the same way: a
     one-time deep link, made on a page they are already signed in to — the
