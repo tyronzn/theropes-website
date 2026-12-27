@@ -63,6 +63,7 @@ src/retention.js applies the retention periods published on /legal#data
 src/docusign.js  JWT grant auth + envelope creation + Connect webhook parsing
 src/email.js     Resend
 schema.sql       D1 tables and seed rates
+migrations/      002 accounts, 003 telegram, 004 riders
 ```
 
 Booking states: `awaiting_payment → paid → confirmed | awaiting_approval`,
@@ -91,7 +92,10 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
 3. **Set the secrets** (see README) — none are committed.
 4. **DocuSign template.** The waiver PDF needs uploading as a template with tab
    labels: `booking_ref`, `session_slot`, `riders`, `phone`, `dob`,
-   `emergency_contact`, and roles `Participant` / `ParentGuardian`.
+   `emergency_contact`, and roles `Participant` / `ParentGuardian`. One
+   envelope goes out **per rider** (item 15), so `dob` and `emergency_contact`
+   carry that rider's own values while `riders` stays the party size. No
+   secrets are set, so `sendIndemnity` fails into the log today.
 5. **Gallery.** `public/gallery.html` links out to Instagram and holds the line
    art. A live feed needs the Instagram Basic Display API (long-lived token,
    refreshed ~every 60 days) — cache responses in KV, don't call it per request.
@@ -212,10 +216,9 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     `required`.
 
     `ht_child_guest` is refused for an 18-or-over date of birth, so the R150
-    rate cannot simply be picked by an adult. **Its reach is one rider.** A
-    booking carries `riders` but a single `dob`, so four riders can still be
-    booked at the child rate against one child's date of birth. Fixing that
-    means per-rider details, which the schema does not have.
+    rate cannot simply be picked by an adult. It is charged per rider, so it
+    now needs **every** rider on the booking to be under 18, and the error
+    names whichever one is not (item 15).
 
     This matters beyond the gate: `minor` decides whether a parent counter-
     signs the waiver and whether `src/retention.js` holds the record to 21. It
@@ -332,6 +335,52 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     and replay refusal, role separation (a rider's `/approve` does nothing),
     and every staff command's effect on D1. Only the replies failed, which is
     all a fake token can do.
+
+15. **One row per rider.** `rider` (migration `004_riders.sql`) holds each
+    person riding: `position`, `name`, `dob`, `minor`, `emergency`, and their
+    own `envelope_id` and `indemnity_status`. Added 2026-12-27.
+
+    `POST /api/bookings` takes `riders` as a **list**, one entry per rider,
+    not a count; a number is refused outright. Each entry is named, aged on
+    the day they ride, checked against `MIN_RIDER_AGE`, and `minor` is
+    computed per rider. The error says which rider and what their name is.
+    All of it still runs **before** the Slot hold, so a rejected booking never
+    locks a seat — tested with four rejections against a slot that stayed
+    untouched.
+
+    This closes the hole item 11 left open: four riders could be booked at the
+    child rate against one child's date of birth, and one waiver covered a
+    group. `booking.dob` keeps the lead rider's date for continuity and
+    `booking.minor` now means **any** rider is a minor, which is what decides
+    whether a parent must be at the park.
+
+    **One envelope per rider.** `sendIndemnity(env, booking, rider)` carries
+    that rider's name, date of birth and emergency contact, and adds the
+    ParentGuardian signer from the rider's own `minor` flag. Each is tried
+    separately, so one failure does not cost the others theirs. The Connect
+    webhook writes to the rider then rolls up: a booking counts as `signed`
+    only once every rider has.
+
+    **Nothing yet refuses a ride for an unsigned waiver.** Envelopes go out
+    and statuses come back, but no code path blocks on them. The gate belongs
+    at check-in, not at `confirmed` — by then the money is taken, and refunds
+    are not automated anywhere in this codebase. `/api/admin/day` returns
+    `riderList` per booking plus an `unsigned` total, and the admin day sheet
+    names every rider with their waiver state, so whoever is on the gate can
+    at least see it.
+
+    Retention follows the riders, not the booking row. One held minor holds
+    the whole booking, the hold names which rider and until when, and a minor
+    with no usable `dob` is never deleted. Verified against the case that used
+    to go wrong: an old booking whose lead is an adult but whose second rider
+    is a minor was previously **due for deletion**, and is now held to that
+    rider's 21st. `rider` has a foreign key onto `booking`, so the purge
+    deletes rider rows first — tested with the purge armed locally, then
+    disarmed again.
+
+    Old bookings taken before any of this were backfilled as rider 1 from the
+    details they carried. Riders 2..n on those were never recorded and are not
+    invented; the day sheet says so rather than showing a short list.
 
 ## Conventions
 

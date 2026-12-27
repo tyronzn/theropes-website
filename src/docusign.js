@@ -54,13 +54,19 @@ async function accessToken(env) {
  * Sends the indemnity for signature. Under-18 bookings add a second signer
  * (parent/guardian) matching the PARENT/GUARDIAN CONSENT block on the form.
  */
-export async function sendIndemnity(env, booking) {
+/**
+ * One envelope per rider. The booking carries the contact and the slot; the
+ * rider carries who is actually signing, their date of birth and whether a
+ * parent has to counter-sign. Everything goes to the booking's email address:
+ * the park has one address per booking, and a twelve-year-old has no inbox.
+ */
+export async function sendIndemnity(env, booking, rider) {
   const token = await accessToken(env);
   const slot = `${booking.slot_date} ${String(booking.slot_hour).padStart(2, '0')}:00`;
 
   const signers = [{
     email: booking.email,
-    name: booking.name,
+    name: rider.name,
     roleName: 'Participant',
     recipientId: '1',
     clientUserId: undefined,
@@ -70,16 +76,16 @@ export async function sendIndemnity(env, booking) {
         { tabLabel: 'session_slot', value: slot, locked: 'true' },
         { tabLabel: 'riders', value: String(booking.riders), locked: 'true' },
         { tabLabel: 'phone', value: booking.phone },
-        { tabLabel: 'dob', value: booking.dob || '' },
-        { tabLabel: 'emergency_contact', value: booking.emergency || '' },
+        { tabLabel: 'dob', value: rider.dob || '' },
+        { tabLabel: 'emergency_contact', value: rider.emergency || booking.emergency || '' },
       ],
     },
   }];
 
-  if (booking.minor) {
+  if (rider.minor) {
     signers.push({
       email: booking.email,
-      name: `${booking.name} (parent/guardian)`,
+      name: `${rider.name} (parent/guardian)`,
       roleName: 'ParentGuardian',
       recipientId: '2',
     });
@@ -93,7 +99,7 @@ export async function sendIndemnity(env, booking) {
         templateId: env.DOCUSIGN_TEMPLATE_ID,
         templateRoles: signers,
         status: 'sent',
-        emailSubject: `The Ropes — indemnity for your session on ${slot}`,
+        emailSubject: `The Ropes \u2014 indemnity for ${rider.name}, ${slot}`,
         eventNotification: {
           url: `${env.PUBLIC_ORIGIN}/api/webhooks/docusign`,
           loggingEnabled: 'true',

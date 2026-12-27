@@ -47,21 +47,43 @@ export async function assess(env) {
       WHERE slot_date < ?
       ORDER BY slot_date`).bind(cutoff).all();
 
+  // Every rider on the booking is checked, not just the one whose details the
+  // booking row happens to carry. One held minor holds the whole booking: the
+  // rows are one record, and a booking cannot be half deleted.
+  const riders = results.length
+    ? (await env.DB.prepare(
+        `SELECT booking_id,position,name,dob,minor,envelope_id
+           FROM rider WHERE booking_id IN (${results.map(() => '?').join(',')})
+          ORDER BY booking_id,position`).bind(...results.map(b => b.id)).all()).results || []
+    : [];
+  const byBooking = new Map();
+  for (const r of riders) {
+    if (!byBooking.has(r.booking_id)) byBooking.set(r.booking_id, []);
+    byBooking.get(r.booking_id).push(r);
+  }
+
   const due = [], held = [];
   for (const b of results) {
-    if (b.minor) {
-      const dob = parseDay(b.dob);
-      if (!dob) {
-        held.push({ ...b, hold: 'under_18_no_dob' });      // cannot prove it is safe
-        continue;
-      }
+    // An old booking with no rider rows falls back to its own details; a
+    // booking that has them is judged on them.
+    const people = byBooking.get(b.id) || [{ name: b.name, dob: b.dob, minor: b.minor }];
+    let hold = null;
+
+    for (const p of people) {
+      if (!p.minor) continue;
+      const dob = parseDay(p.dob);
+      if (!dob) { hold = { hold: 'under_18_no_dob', rider: p.name }; break; }
       const turns21 = shiftYears(dob, MINOR_UNTIL_AGE);
       if (turns21 > now) {
-        held.push({ ...b, hold: 'under_18', until: iso(turns21) });
-        continue;
+        // Keep the latest date any rider on this booking comes free.
+        if (!hold || (hold.until && iso(turns21) > hold.until)) {
+          hold = { hold: 'under_18', rider: p.name, until: iso(turns21) };
+        }
       }
     }
-    due.push(b);
+
+    if (hold) held.push({ ...b, riders: people.length, ...hold });
+    else due.push({ ...b, riders: people.length });
   }
 
   // event_log rows carry the booking id and whatever detail was logged with it
@@ -76,7 +98,10 @@ export async function assess(env) {
 
   // Signed PDFs live with the e-signature provider, not in D1. Deleting a
   // booking row here does not remove the envelope over there.
-  const envelopes = due.filter(b => b.envelope_id).length;
+  const envelopes = due.reduce((n, b) => {
+    const people = byBooking.get(b.id);
+    return n + (people ? people.filter(p => p.envelope_id).length : (b.envelope_id ? 1 : 0));
+  }, 0);
 
   // IP addresses sit in the login-failure log. The published policy covers
   // booking data and says nothing about these, so they are reported, never cut.
@@ -126,17 +151,22 @@ export async function purge(env, { dryRun = isDryRun(env) } = {}) {
   // event_log first: once the booking row is gone the link to it is lost.
   const logs = await env.DB.prepare(
     `DELETE FROM event_log WHERE booking_id IN (${marks})`).bind(...ids).run();
+  // rider has a foreign key onto booking, so its rows go first.
+  const people = await env.DB.prepare(
+    `DELETE FROM rider WHERE booking_id IN (${marks})`).bind(...ids).run();
   const books = await env.DB.prepare(
     `DELETE FROM booking WHERE id IN (${marks})`).bind(...ids).run();
 
   await env.DB.prepare(
     'INSERT INTO event_log (booking_id,kind,detail,created_at) VALUES (?,?,?,?)')
     .bind(null, 'retention_purge',
-          JSON.stringify({ cutoff: report.cutoff, bookings: ids.length, held: report.held.length }),
+          JSON.stringify({ cutoff: report.cutoff, bookings: ids.length,
+                           riders: people.meta?.changes ?? 0, held: report.held.length }),
           new Date().toISOString()).run();
 
   report.deleted = {
     bookings: books.meta?.changes ?? ids.length,
+    riders: people.meta?.changes ?? 0,
     eventLog: logs.meta?.changes ?? 0,
   };
   return report;

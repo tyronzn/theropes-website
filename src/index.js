@@ -72,29 +72,55 @@ async function getAvailability(env, url) {
 
 async function createBooking(env, request) {
   const b = await request.json();
-  const need = ['date', 'hour', 'rateId', 'riders', 'name', 'email', 'phone', 'dob'];
+  const need = ['date', 'hour', 'rateId', 'riders', 'name', 'email', 'phone'];
   for (const k of need) if (!b[k]) return json({ error: `${k} required` }, 400);
 
   const rate = await env.DB.prepare('SELECT * FROM rate WHERE id=?').bind(b.rateId).first();
   if (!rate) return json({ error: 'unknown rate' }, 400);
   if (!isOpen(env, b.date)) return json({ error: 'park closed that day' }, 400);
 
-  // Checked here and not only in the form: the flag decides whether a parent
-  // counter-signs the waiver and whether retention holds the record to 21,
-  // so it is derived from the date of birth rather than taken on trust.
-  const age = ageOn(b.dob, b.date);
-  if (age === null) return json({ error: 'date of birth invalid' }, 400);
-  if (age < MIN_RIDER_AGE) return json({ error: 'under minimum age', minimumAge: MIN_RIDER_AGE }, 400);
-  const isMinor = age < ADULT_AGE;
-
-  // The child rate is published as under-18 only (/legal#rates). Checked on
-  // the lead rider's date of birth, which is the only one a booking carries —
-  // see the note in CLAUDE.md about multi-rider bookings.
-  if (b.rateId === 'ht_child_guest' && !isMinor) {
-    return json({ error: 'child rate is under 18 only', adultAge: ADULT_AGE }, 400);
+  // One entry per rider, not a count. A count with a single date of birth let
+  // four people ride on one twelve-year-old's details and one waiver; every
+  // rider is now named, aged and signed for in their own right.
+  if (!Array.isArray(b.riders) || !b.riders.length) {
+    return json({ error: 'riders must be a list with one entry per rider' }, 400);
+  }
+  const capacity = Number(env.SLOT_CAPACITY || 4);
+  if (b.riders.length > capacity) {
+    return json({ error: 'too many riders for one slot', capacity }, 400);
   }
 
-  const riders = Math.max(1, Math.min(Number(env.SLOT_CAPACITY || 4), Number(b.riders)));
+  // Every age is reckoned on the day they ride, and every check runs before
+  // the Slot hold, so a refused booking never locks a seat.
+  const people = [];
+  for (let i = 0; i < b.riders.length; i++) {
+    const r = b.riders[i] || {};
+    const at = { rider: i + 1 };
+    const name = String(r.name || '').trim();
+    if (!name) return json({ error: 'each rider needs a name', ...at }, 400);
+
+    const age = ageOn(r.dob, b.date);
+    if (age === null) return json({ error: 'date of birth invalid', ...at, name }, 400);
+    if (age < MIN_RIDER_AGE) {
+      return json({ error: 'under minimum age', ...at, name, minimumAge: MIN_RIDER_AGE }, 400);
+    }
+    people.push({
+      name, dob: r.dob, minor: age < ADULT_AGE ? 1 : 0,
+      emergency: String(r.emergency || b.emergency || '').trim() || null,
+    });
+  }
+
+  // The child rate is published as under-18 only (/legal#rates), and it is
+  // charged per rider, so it needs every rider on the booking to be under 18.
+  if (b.rateId === 'ht_child_guest') {
+    const grown = people.find(p => !p.minor);
+    if (grown) {
+      return json({ error: 'child rate is under 18 only', name: grown.name, adultAge: ADULT_AGE }, 400);
+    }
+  }
+
+  const riders = people.length;
+  const isMinor = people.some(p => p.minor);          // any minor: a parent must be at the park
   const boards = Math.max(0, Math.min(riders, Number(b.boards || 0)));
   const passes = Math.max(0, Number(b.dayPasses || 0));
   const member = b.rateId.startsWith('ht_member');
@@ -110,7 +136,7 @@ async function createBooking(env, request) {
   const booking = {
     id, status: 'awaiting_payment', slot_key: key, slot_date: b.date, slot_hour: Number(b.hour),
     rate_id: b.rateId, riders, boards, day_passes: passes, amount_cents: amount,
-    name: b.name, email: b.email, phone: b.phone, dob: b.dob,
+    name: b.name, email: b.email, phone: b.phone, dob: people[0].dob,
     emergency: b.emergency || null, experience: b.experience || null, notes: b.notes || null,
     minor: isMinor ? 1 : 0, hold_expires_at: new Date(holdExpires).toISOString(),
     created_at: now(), updated_at: now(),
@@ -121,7 +147,15 @@ async function createBooking(env, request) {
      name,email,phone,dob,emergency,experience,notes,minor,hold_expires_at,created_at,updated_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(...Object.values(booking)).run();
-  await log(env, id, 'created', { rate: b.rateId, riders, amount });
+
+  const stamp = now();
+  await env.DB.batch(people.map((p, i) => env.DB.prepare(
+    `INSERT INTO rider (id,booking_id,position,name,dob,minor,emergency,created_at,updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?)`)
+    .bind(`${id}-r${i + 1}`, id, i + 1, p.name, p.dob, p.minor, p.emergency, stamp, stamp)));
+
+  await log(env, id, 'created',
+    { rate: b.rateId, riders, amount, minors: people.filter(p => p.minor).length });
 
   // Free rate (female Home Towers members) skips checkout entirely.
   if (amount === 0) {
@@ -172,13 +206,28 @@ async function finalise(env, bookingId) {
     }
   }
 
-  try {
-    const envelopeId = await sendIndemnity(env, b);
-    await env.DB.prepare('UPDATE booking SET envelope_id=?,indemnity_status=?,updated_at=? WHERE id=?')
-      .bind(envelopeId, 'sent', now(), bookingId).run();
-    await log(env, bookingId, 'indemnity_sent', { envelopeId });
-  } catch (e) {
-    await log(env, bookingId, 'indemnity_failed', { message: String(e) });
+  // One envelope per rider. Each is tried on its own: a single rider whose
+  // envelope fails must not cost the others theirs, and the booking still
+  // settles either way — an unsigned rider is stopped at check-in, not here,
+  // because the money is already taken and refunds are not automated.
+  const riders = (await env.DB.prepare(
+    'SELECT id,position,name,dob,minor,emergency FROM rider WHERE booking_id=? ORDER BY position')
+    .bind(bookingId).all()).results || [];
+
+  for (const r of riders) {
+    try {
+      const envelopeId = await sendIndemnity(env, b, r);
+      await env.DB.prepare(
+        'UPDATE rider SET envelope_id=?,indemnity_status=?,updated_at=? WHERE id=?')
+        .bind(envelopeId, 'sent', now(), r.id).run();
+      if (r.position === 1 || riders.length === 1) {
+        await env.DB.prepare('UPDATE booking SET envelope_id=?,indemnity_status=?,updated_at=? WHERE id=?')
+          .bind(envelopeId, 'sent', now(), bookingId).run();
+      }
+      await log(env, bookingId, 'indemnity_sent', { rider: r.name, envelopeId });
+    } catch (e) {
+      await log(env, bookingId, 'indemnity_failed', { rider: r.name, message: String(e) });
+    }
   }
 
   await send(env, { to: b.email, subject: `The Ropes — booking ${b.id}`, html: confirmationHtml({ ...b, status }) });
@@ -203,9 +252,21 @@ async function docusignWebhook(env, request) {
   const { envelopeId, signed, declined } = parseConnectEvent(body);
   if (!envelopeId) return json({ received: true });
   const status = signed ? 'signed' : declined ? 'declined' : 'sent';
-  await env.DB.prepare('UPDATE booking SET indemnity_status=?,updated_at=? WHERE envelope_id=?')
+  await env.DB.prepare('UPDATE rider SET indemnity_status=?,updated_at=? WHERE envelope_id=?')
     .bind(status, now(), envelopeId).run();
-  await log(env, null, `indemnity_${status}`, { envelopeId });
+  // The booking as a whole counts as signed only when every rider has signed.
+  const r = await env.DB.prepare('SELECT booking_id FROM rider WHERE envelope_id=?')
+    .bind(envelopeId).first();
+  if (r) {
+    const left = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM rider WHERE booking_id=? AND indemnity_status<>'signed'")
+      .bind(r.booking_id).first();
+    await env.DB.prepare('UPDATE booking SET indemnity_status=?,updated_at=? WHERE id=?')
+      .bind(left?.n ? (status === 'declined' ? 'declined' : 'sent') : 'signed', now(), r.booking_id).run();
+    await log(env, r.booking_id, `indemnity_${status}`, { envelopeId, outstanding: left?.n || 0 });
+  } else {
+    await log(env, null, `indemnity_${status}`, { envelopeId });
+  }
   return json({ received: true });
 }
 

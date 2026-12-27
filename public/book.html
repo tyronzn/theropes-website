@@ -10,6 +10,18 @@
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800&family=Archivo:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/brand.css">
 <style>
+/* ---- riders ---- */
+.riders-h{margin:28px 0 4px;font-family:'Barlow Condensed',sans-serif;font-weight:800;
+          font-style:italic;text-transform:uppercase;letter-spacing:.02em;color:var(--blush)}
+.riderlist{display:flex;flex-direction:column;gap:12px;margin:14px 0 4px}
+.rider{display:grid;grid-template-columns:26px 1fr 1fr;gap:10px;align-items:end}
+.rider .rider-n{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1.25rem;
+                font-style:italic;color:var(--blush-2);text-align:center;padding-bottom:9px}
+@media(max-width:640px){
+  .rider{grid-template-columns:26px 1fr}
+  .rider .rider-n{grid-row:span 2;align-self:center;padding-bottom:0}
+}
+
 /* ---- booking ---- */
 .booking{background:var(--ink-2);border-block:1px solid var(--hair)}
 .book-shell{display:grid;grid-template-columns:1fr 348px;gap:clamp(22px,3vw,42px);align-items:start}
@@ -202,12 +214,17 @@
             <div class="field"><label for="fn">Full name</label><input id="fn" placeholder="Full name"></div>
             <div class="field"><label for="ph">Mobile</label><input id="ph" type="tel" placeholder="082 000 0000"></div>
             <div class="field"><label for="em">Email</label><input id="em" type="email" placeholder="you@email.co.za"></div>
-            <div class="field"><label for="dob">Date of birth <i>required</i></label><input id="dob" type="date" required></div>
             <div class="field full"><label for="ec">Emergency contact name &amp; number</label><input id="ec" placeholder="Name · 082 000 0000"></div>
             <div class="field full"><label for="ex">Experience level</label>
               <select id="ex"><option>Never been on a board</option><option>Been up a few times</option><option>Comfortable, no features</option><option>Hitting features</option></select></div>
             <div class="field full"><label for="nt">Anything we should know?</label><input id="nt" placeholder="Riders under 18, birthday group, medical notes"></div>
           </div>
+          <h3 class="riders-h">Everyone riding</h3>
+          <p class="hint">Each rider signs their own indemnity, so we need every name and date of
+            birth — not just the person paying. Riders must be 12 or older on the day, and anyone
+            under 18 needs a parent or guardian at the park for the session.</p>
+          <div id="riderList" class="riderlist"></div>
+
           <label class="waiver-check"><input type="checkbox" id="agree"><span>I have read and agree to the <a href="/waiver">Liability Waiver &amp; Indemnity Form</a>, and I understand that cable wakeboarding involves real and serious risks. Riders under 18 need a parent or guardian to sign.</span></label>
         </div>
 
@@ -452,6 +469,7 @@ function total(){
   return S.rate.pr * S.riders + S.boards * BOARD + S.passes * PASS;
 }
 function paint(){
+  paintRiders();
   const body = document.getElementById('sumBody');
   const L = lines();
   body.innerHTML = L.length
@@ -506,22 +524,66 @@ function ageOnSlot(dob, slotDate){
   return age;
 }
 
+const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g,
+  c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function readRiders(){
+  return [...document.querySelectorAll('#riderList .rider')].map(el => ({
+    name: el.querySelector('.r-name').value.trim(),
+    dob:  el.querySelector('.r-dob').value.trim(),
+  }));
+}
+
+/* One block per rider. Re-rendered only when the count changes, so nothing
+   already typed is thrown away by an ordinary repaint. */
+function paintRiders(){
+  const host = document.getElementById('riderList');
+  if(!host || host.children.length === S.riders) return;
+  const prev = readRiders();
+  let html = '';
+  for(let i = 0; i < S.riders; i++){
+    const p = prev[i] || { name: '', dob: '' };
+    html += '<div class="rider"><span class="rider-n">' + (i + 1) + '</span>'
+      + '<div class="field"><label for="rn' + i + '">Rider name</label>'
+      + '<input id="rn' + i + '" class="r-name" placeholder="Full name" value="' + esc(p.name) + '"></div>'
+      + '<div class="field"><label for="rd' + i + '">Date of birth</label>'
+      + '<input id="rd' + i + '" class="r-dob" type="date" required value="' + esc(p.dob) + '"></div></div>';
+  }
+  host.innerHTML = html;
+}
+
+/* The person paying is usually rider 1, so save them typing it twice. */
+document.getElementById('fn').addEventListener('blur', () => {
+  const first = document.querySelector('#riderList .r-name');
+  if(first && !first.value.trim()) first.value = document.getElementById('fn').value.trim();
+});
+
 async function submitBooking(){
   if(S.busy) return;
   const val = id => document.getElementById(id).value.trim();
 
-  const age = ageOnSlot(val('dob'), S.date);
-  if(age === null){
-    showErr(val('dob')
-      ? 'That date of birth does not look right. Check it and try again.'
-      : 'We need the rider\'s date of birth before we can take the booking.');
-    document.getElementById('dob').focus();
-    return;
-  }
-  if(age < 12){
-    showErr('Riders must be 12 or older on the day. See the <a href="/legal#whocanride">riding conditions</a>.');
-    document.getElementById('dob').focus();
-    return;
+  const people = readRiders();
+  for(let i = 0; i < people.length; i++){
+    const who = 'Rider ' + (i + 1);
+    if(!people[i].name){
+      showErr(who + ' needs a name. Everyone riding signs their own indemnity.');
+      document.getElementById('rn' + i).focus();
+      return;
+    }
+    const age = ageOnSlot(people[i].dob, S.date);
+    if(age === null){
+      showErr(people[i].dob
+        ? who + '\u2019s date of birth does not look right. Check it and try again.'
+        : who + ' still needs a date of birth.');
+      document.getElementById('rd' + i).focus();
+      return;
+    }
+    if(age < 12){
+      showErr(who + ' is under 12 on the day. Riders must be 12 or older \u2014 see the '
+        + '<a href="/legal#whocanride">riding conditions</a>.');
+      document.getElementById('rd' + i).focus();
+      return;
+    }
   }
 
   S.busy = true; showErr(''); paint();
@@ -533,13 +595,12 @@ async function submitBooking(){
         date: S.date,
         hour: S.hour,
         rateId: S.rate.id,
-        riders: S.riders,
+        riders: people.map(p => ({ name: p.name, dob: p.dob })),
         boards: S.boards,
         dayPasses: S.passes,
         name: val('fn'),
         email: val('em'),
         phone: val('ph'),
-        dob: val('dob'),
         emergency: val('ec'),
         experience: document.getElementById('ex').value,
         notes: val('nt') || null

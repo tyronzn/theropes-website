@@ -81,6 +81,26 @@ CREATE INDEX IF NOT EXISTS customer_session_customer ON customer_session(custome
 CREATE INDEX IF NOT EXISTS customer_session_expires ON customer_session(expires_at);
 
 -- Days the park is shut beyond the weekly closed day
+-- One row per rider. A booking used to carry a count and a single date of
+-- birth, so the 12+ gate and the child rate only ever reached the lead rider
+-- and one waiver covered a group. Each rider now has their own record, their
+-- own age check and their own envelope.
+CREATE TABLE IF NOT EXISTS rider (
+  id               TEXT PRIMARY KEY,
+  booking_id       TEXT NOT NULL REFERENCES booking(id),
+  position         INTEGER NOT NULL,          -- 1..n, 1 is the person who booked
+  name             TEXT NOT NULL,
+  dob              TEXT NOT NULL,
+  minor            INTEGER NOT NULL DEFAULT 0,
+  emergency        TEXT,
+  envelope_id      TEXT,                      -- this rider's DocuSign envelope
+  indemnity_status TEXT NOT NULL DEFAULT 'none',  -- none|sent|signed|declined
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rider_booking  ON rider(booking_id);
+CREATE INDEX IF NOT EXISTS idx_rider_envelope ON rider(envelope_id);
+
 CREATE TABLE IF NOT EXISTS closure (
   day     TEXT PRIMARY KEY,
   reason  TEXT

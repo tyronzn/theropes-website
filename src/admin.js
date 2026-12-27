@@ -135,6 +135,22 @@ async function day(env, url) {
         AND b.status IN ('awaiting_payment','paid','awaiting_approval','confirmed')
       ORDER BY b.slot_hour, b.created_at`).bind(date).all();
 
+  // Who is actually riding, and whether each of them has signed. The day
+  // sheet is what staff read at the gate, so a count is not enough.
+  if (bookings.length) {
+    const marks = bookings.map(() => '?').join(',');
+    const { results: people } = await env.DB.prepare(
+      `SELECT booking_id,position,name,dob,minor,indemnity_status
+         FROM rider WHERE booking_id IN (${marks})
+        ORDER BY booking_id,position`).bind(...bookings.map(b => b.id)).all();
+    const byBooking = new Map();
+    for (const r of people) {
+      if (!byBooking.has(r.booking_id)) byBooking.set(r.booking_id, []);
+      byBooking.get(r.booking_id).push(r);
+    }
+    for (const b of bookings) b.riderList = byBooking.get(b.id) || [];
+  }
+
   const closed = await env.DB.prepare('SELECT day,reason FROM closure WHERE day=?').bind(date).first();
   const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
 
@@ -143,12 +159,16 @@ async function day(env, url) {
   const takings = bookings.filter(b => ['confirmed', 'paid'].includes(b.status))
     .reduce((n, b) => n + b.amount_cents, 0);
 
+  const unsigned = bookings
+    .filter(b => ['confirmed', 'paid', 'awaiting_approval'].includes(b.status))
+    .reduce((n, b) => n + (b.riderList || []).filter(r => r.indemnity_status !== 'signed').length, 0);
+
   return json({
     date,
     closed: closed || null,
     weeklyClosed: weekday === Number(env.CLOSED_WEEKDAY || 1),
     bookings,
-    totals: { riders, takings_cents: takings, bookings: bookings.length },
+    totals: { riders, takings_cents: takings, bookings: bookings.length, unsigned },
   });
 }
 

@@ -9,6 +9,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800&family=Archivo:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
+    .riders{margin:10px 0 2px;display:flex;flex-direction:column;gap:5px}
+    .rdr{display:flex;align-items:center;gap:8px;font-size:.84rem}
+    .rdr-n{width:18px;text-align:center;color:var(--blush-2);font-weight:700}
+    .rdr-name{color:var(--blush)}
+    .rdr-name i{color:var(--mute);font-size:.78rem;font-style:normal}
+    .rider-none{color:var(--mute);font-style:italic}
 /* Brand tokens are the site's, sampled from the signage. Monochrome only —
    state is carried by weight, rule and opacity, never by a second colour. */
 :root{
@@ -325,6 +331,23 @@ async function loadDay(){
     } else {
       const byHour = {};
       d.bookings.forEach(b => (byHour[b.slot_hour] = byHour[b.slot_hour] || []).push(b));
+      /* Every rider by name, and whether that rider has signed. A booking for
+         four with one signature is the case this is here to make obvious. */
+      const riderLines = b => {
+        const list = b.riderList || [];
+        if(!list.length) return '<div class="meta rider-none">No rider details on this booking — taken before they were collected.</div>';
+        return '<div class="riders">' + list.map(r => {
+          // solid = done, plain = refused and worth a second look, faint = still outstanding
+          const st = r.indemnity_status;
+          const cls = st === 'signed' ? 'solid' : st === 'declined' ? '' : 'faint';
+          const label = st === 'signed' ? 'signed' : st === 'declined' ? 'declined'
+                      : st === 'sent' ? 'not signed yet' : 'not sent';
+          return '<div class="rdr"><span class="rdr-n">' + r.position + '</span>'
+            + '<span class="rdr-name">' + esc(r.name) + (r.minor ? ' <i>under 18</i>' : '') + '</span>'
+            + '<span class="tag ' + cls + '">' + label + '</span></div>';
+        }).join('') + '</div>';
+      };
+
       Object.keys(byHour).sort((a,b) => a-b).forEach(hr => {
         const seats = byHour[hr].filter(b => b.status === 'confirmed').reduce((n,b) => n + b.riders, 0);
         h += '<div class="slot-h">' + hhmm(+hr) + ' – ' + hhmm(+hr+1) + ' · ' + seats + ' riding</div>';
@@ -338,6 +361,7 @@ async function loadDay(){
                 ${b.emergency ? '<div class="meta">Emergency: ' + esc(b.emergency) + '</div>' : ''}
                 ${b.experience ? '<div class="meta">Experience: ' + esc(b.experience) + '</div>' : ''}
                 ${b.notes ? '<div class="meta" style="margin-top:6px">“' + esc(b.notes) + '”</div>' : ''}
+                ${riderLines(b)}
                 <div style="margin-top:10px">${bookingTags(b)}</div>
               </div>
             </div>
@@ -347,6 +371,7 @@ async function loadDay(){
         <div><b>${d.totals.riders}</b><span>Riding</span></div>
         <div><b>${d.totals.bookings}</b><span>Bookings</span></div>
         <div><b>${ZAR(d.totals.takings_cents)}</b><span>Taken</span></div>
+        <div><b>${d.totals.unsigned ?? '–'}</b><span>Unsigned</span></div>
       </div>`;
     }
     $('dayBody').innerHTML = h;
