@@ -8,6 +8,11 @@
  * role it grants. The bot burns the token and remembers the chat. A chat
  * that has never been bound can do nothing but ask for help.
  *
+ * A chat can hold both at once. Binding a rider account never costs a chat
+ * its staff role, and being made staff never costs it its account — the
+ * owner runs the park and rides it from the same chat, and a silent
+ * demotion would take away /approve with nothing said.
+ *
  * The bot is not a second source of truth. Approving, declining and
  * cancelling call the same functions as the admin web view, so the rule that
  * matters — a declined or cancelled seat goes back to the Slot object — is
@@ -99,15 +104,25 @@ async function redeem(env, chatId, username, token) {
     .bind(now(), hash).run();
   if (!burn.meta.changes) return null;
 
+  // One chat can be both. Staff is never given up by connecting a rider
+  // account, and an account is never given up by being made staff: the owner
+  // runs the park and rides it from the same chat.
   await env.DB.prepare(
     `INSERT INTO telegram_link (chat_id,role,customer_id,username,created_at,last_seen_at)
      VALUES (?,?,?,?,?,?)
-     ON CONFLICT(chat_id) DO UPDATE SET role=excluded.role, customer_id=excluded.customer_id,
-                                        username=excluded.username, last_seen_at=excluded.last_seen_at`)
+     ON CONFLICT(chat_id) DO UPDATE SET
+       role        = CASE WHEN excluded.role = 'admin' THEN 'admin' ELSE telegram_link.role END,
+       customer_id = COALESCE(excluded.customer_id, telegram_link.customer_id),
+       username    = excluded.username,
+       last_seen_at= excluded.last_seen_at`)
     .bind(String(chatId), inv.role, inv.customer_id, username || null, now(), now()).run();
 
-  await log(env, null, 'telegram_linked', { role: inv.role, chat: String(chatId) });
-  return inv;
+  const link = await env.DB.prepare('SELECT role,customer_id FROM telegram_link WHERE chat_id=?')
+    .bind(String(chatId)).first();
+
+  await log(env, null, 'telegram_linked',
+    { granted: inv.role, chat: String(chatId), role: link?.role, account: !!link?.customer_id });
+  return { ...inv, link: link || { role: inv.role, customer_id: inv.customer_id } };
 }
 
 /* ----------------------------------------------------------- formatting */
@@ -264,6 +279,15 @@ const GUEST_HELP =
   '/whoami — what this chat is bound to\n\n' +
   'Book a slot at theropes.co.za/book';
 
+const OWN_HELP =
+  'Your own bookings\n\n' +
+  '/bookings \u2014 what you have booked yourself';
+
+/** Staff keep the staff list; a chat with an account also gets /bookings. */
+const helpFor = link => link.role === 'admin'
+  ? (link.customer_id ? ADMIN_HELP + '\n\n' + OWN_HELP : ADMIN_HELP)
+  : GUEST_HELP;
+
 async function dispatch(env, msg) {
   const chatId = msg.chat?.id;
   if (!chatId) return;
@@ -280,11 +304,13 @@ async function dispatch(env, msg) {
       const inv = await redeem(env, chatId, msg.from?.username, args[0]);
       if (!inv) return say(env, chatId,
         'That link has expired or has already been used. Generate a fresh one from the website.');
-      return say(env, chatId, inv.role === 'admin'
-        ? 'Connected as staff.\n\n' + ADMIN_HELP
-        : 'Connected.\n\n' + GUEST_HELP);
+      const l = inv.link;
+      const opener = inv.role === 'admin' ? 'Connected as staff.'
+        : l.role === 'admin' ? 'Connected to your account. This chat stays bound as staff.'
+        : 'Connected.';
+      return say(env, chatId, opener + '\n\n' + helpFor(l));
     }
-    if (link) return say(env, chatId, link.role === 'admin' ? ADMIN_HELP : GUEST_HELP);
+    if (link) return say(env, chatId, helpFor(link));
     return say(env, chatId,
       'This bot only talks to people it knows.\n\n' +
       'Riders: open theropes.co.za/account, sign in, and press Connect Telegram.\n' +
@@ -295,16 +321,26 @@ async function dispatch(env, msg) {
   await env.DB.prepare('UPDATE telegram_link SET last_seen_at=? WHERE chat_id=?')
     .bind(now(), String(chatId)).run();
 
-  if (cmd === '/help') return say(env, chatId, link.role === 'admin' ? ADMIN_HELP : GUEST_HELP);
+  if (cmd === '/help') return say(env, chatId, helpFor(link));
   if (cmd === '/whoami') {
-    if (link.role === 'admin') return say(env, chatId, 'This chat is bound as staff.');
-    const c = await env.DB.prepare('SELECT email FROM customer WHERE id=?').bind(link.customer_id).first();
-    return say(env, chatId, `This chat is bound to ${c?.email || 'an account that no longer exists'}.`);
+    const who = link.customer_id
+      ? (await env.DB.prepare('SELECT email FROM customer WHERE id=?')
+          .bind(link.customer_id).first())?.email || 'an account that no longer exists'
+      : null;
+    if (link.role === 'admin') {
+      return say(env, chatId, who
+        ? `This chat is bound as staff, and to ${who}.`
+        : 'This chat is bound as staff.');
+    }
+    return say(env, chatId, `This chat is bound to ${who}.`);
   }
 
   /* ---- rider ---- */
+  // Anyone with an account attached can list their own bookings, staff
+  // included. /cancel stays staff's when the chat is staff: they may really
+  // cancel it, so asking themselves to would be theatre.
+  if (cmd === '/bookings' && link.customer_id) return myBookings(env, chatId, link.customer_id);
   if (link.role !== 'admin') {
-    if (cmd === '/bookings') return myBookings(env, chatId, link.customer_id);
     if (cmd === '/cancel') {
       if (!args[0]) return say(env, chatId, 'Which one? /cancel TR-12345');
       return requestCancel(env, chatId, link.customer_id, args[0].toUpperCase());
@@ -371,7 +407,7 @@ async function tellRider(env, booking, text) {
   if (!booking?.email) return;
   const row = await env.DB.prepare(
     `SELECT l.chat_id FROM telegram_link l JOIN customer c ON c.id=l.customer_id
-      WHERE l.role='customer' AND lower(c.email)=?`).bind(String(booking.email).toLowerCase()).first();
+      WHERE l.customer_id IS NOT NULL AND lower(c.email)=?`).bind(String(booking.email).toLowerCase()).first();
   if (row) await say(env, row.chat_id, text);
 }
 
