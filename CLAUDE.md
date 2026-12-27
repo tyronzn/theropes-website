@@ -105,8 +105,26 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
    `legal.html` into `public/brand.css`. Three copies now, not two.
 8. **The waiver text lives in two places** — inline in `index.html#waiver` and
    again on `legal.html`. Change one and the other goes stale. Pick one home.
-9. **Policy gaps.** `legal.html` otherwise states only what the site already
-   published. Still unwritten, and Tyron's call: alcohol and conduct rules.
+9. **Policy gaps — none left open.** Every clause on `legal.html` is either
+   something the site already published or a rule Tyron set directly.
+
+   Alcohol and conduct **is** written (`legal.html#conduct`), settled
+   2026-12-27: no alcohol before riding and once you have drunk you are done
+   for the day, a drink on the deck is fine for spectators and finished
+   riders, staff may refuse or stop anyone, and a refused or ended session is
+   not refunded — matching the no-show rule.
+
+   The source documents are `~/Downloads/The Ropes/` (not in the repo, and
+   image-only PDFs with no text layer). The signed waiver has **no alcohol,
+   drugs or intoxication clause at all** — the conduct rules rest on clause
+   2.2 (follow staff rules and directions) and clause 3.4 (rules posted on the
+   website form part of these terms). 3.4 is what makes `legal.html` binding
+   rather than decorative, so wording there carries real weight.
+
+   **Worth doing:** the waiver has a fitness declaration (clause 4) but no
+   "not under the influence" declaration. Now that a published alcohol rule
+   exists, the form is the natural place for it — which means the PDF plus
+   both HTML copies (see item 8).
 
    Riding age **is** written (`legal.html#whocanride`), to Tyron's rules on
    2026-12-27: **12 or older**, must be able to swim, and a parent or guardian
