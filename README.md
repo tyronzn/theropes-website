@@ -71,6 +71,28 @@ There is no user table and no password hash stored anywhere. The session cookie
 carries its own expiry plus an HMAC of that expiry signed with the password
 itself, so changing the secret signs everyone out. Sessions last 12 hours.
 
+## Riding age
+
+`/legal#whocanride` says riders must be 12 or older and able to swim, and that
+an under-18 needs a parent or guardian at the park for the session.
+
+The age half is enforced. `MIN_RIDER_AGE` and `ADULT_AGE` sit at the top of
+`src/index.js` next to `ageOn()`, which reckons age **on the slot date** so a
+rider who turns 12 before the day qualifies. `POST /api/bookings` requires
+`dob` and rejects:
+
+| Response | When |
+|---|---|
+| `dob required` | missing or empty |
+| `date of birth invalid` | unparseable, or in the future |
+| `under minimum age` | under 12 on the slot date (carries `minimumAge`) |
+
+`minor` is **derived server-side** and a client-supplied value is ignored,
+because that flag decides whether a parent counter-signs the waiver and
+whether the retention purge holds the record to 21.
+
+Changing the published age means changing both the constant and `legal.html`.
+
 ## Retention
 
 `src/retention.js` applies the periods published on `/legal#data`: booking

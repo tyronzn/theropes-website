@@ -153,17 +153,25 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     needs a retention rule in their console. The report says so when any
     due row still has an `envelope_id`.
 
-11. **Nothing enforces the riding age, and `minor` is weaker than it looks.**
-    `legal.html#whocanride` now says 12 or older, and no code checks it:
-    `#dob` in the booking form carries no `required`, `minorFromDob()` returns
-    **false** for a blank date, and `src/index.js` stores `dob || null` without
-    validating anything. So a 14-year-old who leaves the date blank is filed as
-    an adult. Three things then follow from one empty field: no parent or
-    guardian is added as a second DocuSign signer, the under-18 supervision
-    rule is never triggered, and `src/retention.js` — which trusts `minor` —
-    will delete that record on the three-year schedule instead of holding it to
-    21. Item 10 says `minor` is the flag to trust; it is only as good as a
-    field nobody has to fill in.
+11. **Riding age is enforced, and `minor` is now derived.** `ageOn(dob,
+    slotDate)` in `src/index.js` reckons age **on the day they ride**, not the
+    day they book, so a rider who turns 12 before the slot qualifies for it.
+    `MIN_RIDER_AGE = 12` and `ADULT_AGE = 18` live beside it and are published
+    at `/legal#whocanride` — change them together.
+
+    `createBooking` requires `dob`, rejects an unusable or future one, rejects
+    under-12 with `under minimum age`, and **computes `minor` itself**. A
+    client-sent `minor` is ignored: a crafted request pairing a child's date of
+    birth with `minor:false` is stored as a minor, which is tested. All of it
+    runs **before** the Slot hold, so a rejected booking never locks a seat.
+
+    `public/index.html` mirrors the check in `ageOnSlot()` purely to save the
+    customer a round trip; the API is the one that counts. `#dob` now carries
+    `required`.
+
+    This matters beyond the gate: `minor` decides whether a parent counter-
+    signs the waiver and whether `src/retention.js` holds the record to 21. It
+    used to come from a field nobody had to fill in.
 
 ## Conventions
 

@@ -206,6 +206,7 @@ section{padding:clamp(66px,10vw,128px) 0;position:relative}
 .fields .full{grid-column:1/-1}
 @media(max-width:640px){.fields{grid-template-columns:1fr}}
 .field label{display:block;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);margin-bottom:6px;font-weight:700}
+.field label i{font-style:normal;color:var(--blush-2);opacity:.65;margin-left:5px;letter-spacing:.1em}
 .field input,.field select{width:100%;padding:12px 13px;border-radius:var(--r-sm);border:1px solid var(--hair);background:rgba(232,200,200,.05);outline:none;transition:.15s;font-size:15px}
 .field input:focus,.field select:focus{border-color:var(--blush);background:rgba(232,200,200,.1)}
 .waiver-check{display:flex;gap:12px;align-items:flex-start;margin-top:18px;font-size:13px;color:var(--mute)}
@@ -487,7 +488,7 @@ footer a:hover{color:var(--blush)}
             <div class="field"><label for="fn">Full name</label><input id="fn" placeholder="Full name"></div>
             <div class="field"><label for="ph">Mobile</label><input id="ph" type="tel" placeholder="082 000 0000"></div>
             <div class="field"><label for="em">Email</label><input id="em" type="email" placeholder="you@email.co.za"></div>
-            <div class="field"><label for="dob">Date of birth</label><input id="dob" type="date"></div>
+            <div class="field"><label for="dob">Date of birth <i>required</i></label><input id="dob" type="date" required></div>
             <div class="field full"><label for="ec">Emergency contact name &amp; number</label><input id="ec" placeholder="Name · 082 000 0000"></div>
             <div class="field full"><label for="ex">Experience level</label>
               <select id="ex"><option>Never been on a board</option><option>Been up a few times</option><option>Comfortable, no features</option><option>Hitting features</option></select></div>
@@ -1035,24 +1036,44 @@ const FRIENDLY = {
   'server error':        'Something went wrong on our side. Please try again in a moment, or message us and we will book you in.',
   'slot full':           'That slot filled up while you were booking. Pick another time.',
   'park closed that day':'The park is closed on that day — pick another date.',
-  'unknown rate':        'That rider type is no longer available. Pick your rider type again.'
+  'unknown rate':        'That rider type is no longer available. Pick your rider type again.',
+  'dob required':        'We need the rider\'s date of birth before we can take the booking.',
+  'date of birth invalid':'That date of birth does not look right. Check it and try again.',
+  'under minimum age':   'Riders must be 12 or older on the day. See the <a href="/legal#whocanride">riding conditions</a>.'
 };
 
-function minorFromDob(dob){
-  if(!dob) return false;
-  const b = new Date(dob + 'T12:00:00');
-  if(isNaN(b.getTime())) return false;
-  const n = new Date();
-  let age = n.getFullYear() - b.getFullYear();
-  const m = n.getMonth() - b.getMonth();
-  if(m < 0 || (m === 0 && n.getDate() < b.getDate())) age--;
-  return age < 18;
+/* Mirrors ageOn() in src/index.js — reckoned on the day they ride, so someone
+   who turns 12 before the slot qualifies for it. The API checks this again;
+   this copy only saves the customer a round trip. */
+function ageOnSlot(dob, slotDate){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(dob || '')) return null;
+  const b = new Date(dob + 'T12:00:00'), d = new Date(slotDate + 'T12:00:00');
+  if(isNaN(b.getTime()) || isNaN(d.getTime()) || b > d) return null;
+  let age = d.getFullYear() - b.getFullYear();
+  const m = d.getMonth() - b.getMonth();
+  if(m < 0 || (m === 0 && d.getDate() < b.getDate())) age--;
+  return age;
 }
 
 async function submitBooking(){
   if(S.busy) return;
-  S.busy = true; showErr(''); paint();
   const val = id => document.getElementById(id).value.trim();
+
+  const age = ageOnSlot(val('dob'), S.date);
+  if(age === null){
+    showErr(val('dob')
+      ? 'That date of birth does not look right. Check it and try again.'
+      : 'We need the rider\'s date of birth before we can take the booking.');
+    document.getElementById('dob').focus();
+    return;
+  }
+  if(age < 12){
+    showErr('Riders must be 12 or older on the day. See the <a href="/legal#whocanride">riding conditions</a>.');
+    document.getElementById('dob').focus();
+    return;
+  }
+
+  S.busy = true; showErr(''); paint();
   try {
     const res = await api('/api/bookings', {
       method: 'POST',
@@ -1067,11 +1088,10 @@ async function submitBooking(){
         name: val('fn'),
         email: val('em'),
         phone: val('ph'),
-        dob: val('dob') || null,
+        dob: val('dob'),
         emergency: val('ec'),
         experience: document.getElementById('ex').value,
-        notes: val('nt') || null,
-        minor: minorFromDob(val('dob'))
+        notes: val('nt') || null
       })
     });
     /* The seat is held for the next few minutes; checkout takes it from here. */

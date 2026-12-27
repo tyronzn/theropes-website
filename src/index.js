@@ -21,6 +21,23 @@ async function log(env, bookingId, kind, detail) {
     .bind(bookingId, kind, detail ? JSON.stringify(detail) : null, now()).run();
 }
 
+/* Age is reckoned on the day they ride, not the day they book: someone who
+   turns 12 next week is 12 for next week's slot. Both numbers are published
+   at /legal#whocanride and /legal#minors — change them together. */
+const MIN_RIDER_AGE = 12;
+const ADULT_AGE = 18;
+
+/** Whole years old on `onDate`, or null if the date of birth is unusable. */
+function ageOn(dob, onDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dob || ''))) return null;
+  const b = new Date(dob + 'T00:00:00Z'), d = new Date(onDate + 'T00:00:00Z');
+  if (isNaN(b.getTime()) || isNaN(d.getTime()) || b > d) return null;
+  let age = d.getUTCFullYear() - b.getUTCFullYear();
+  const m = d.getUTCMonth() - b.getUTCMonth();
+  if (m < 0 || (m === 0 && d.getUTCDate() < b.getUTCDate())) age--;
+  return age;
+}
+
 function isOpen(env, date) {
   const d = new Date(`${date}T12:00:00Z`);
   return d.getUTCDay() !== Number(env.CLOSED_WEEKDAY || 1);
@@ -53,12 +70,20 @@ async function getAvailability(env, url) {
 
 async function createBooking(env, request) {
   const b = await request.json();
-  const need = ['date', 'hour', 'rateId', 'riders', 'name', 'email', 'phone'];
+  const need = ['date', 'hour', 'rateId', 'riders', 'name', 'email', 'phone', 'dob'];
   for (const k of need) if (!b[k]) return json({ error: `${k} required` }, 400);
 
   const rate = await env.DB.prepare('SELECT * FROM rate WHERE id=?').bind(b.rateId).first();
   if (!rate) return json({ error: 'unknown rate' }, 400);
   if (!isOpen(env, b.date)) return json({ error: 'park closed that day' }, 400);
+
+  // Checked here and not only in the form: the flag decides whether a parent
+  // counter-signs the waiver and whether retention holds the record to 21,
+  // so it is derived from the date of birth rather than taken on trust.
+  const age = ageOn(b.dob, b.date);
+  if (age === null) return json({ error: 'date of birth invalid' }, 400);
+  if (age < MIN_RIDER_AGE) return json({ error: 'under minimum age', minimumAge: MIN_RIDER_AGE }, 400);
+  const isMinor = age < ADULT_AGE;
 
   const riders = Math.max(1, Math.min(Number(env.SLOT_CAPACITY || 4), Number(b.riders)));
   const boards = Math.max(0, Math.min(riders, Number(b.boards || 0)));
@@ -76,9 +101,9 @@ async function createBooking(env, request) {
   const booking = {
     id, status: 'awaiting_payment', slot_key: key, slot_date: b.date, slot_hour: Number(b.hour),
     rate_id: b.rateId, riders, boards, day_passes: passes, amount_cents: amount,
-    name: b.name, email: b.email, phone: b.phone, dob: b.dob || null,
+    name: b.name, email: b.email, phone: b.phone, dob: b.dob,
     emergency: b.emergency || null, experience: b.experience || null, notes: b.notes || null,
-    minor: b.minor ? 1 : 0, hold_expires_at: new Date(holdExpires).toISOString(),
+    minor: isMinor ? 1 : 0, hold_expires_at: new Date(holdExpires).toISOString(),
     created_at: now(), updated_at: now(),
   };
 
