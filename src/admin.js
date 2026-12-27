@@ -12,6 +12,8 @@
  * deploy is therefore shut, not open.
  */
 
+import { assess } from './retention.js';
+
 const enc = new TextEncoder();
 const COOKIE = 'tr_admin';
 const SESSION_HOURS = 12;
@@ -228,6 +230,7 @@ export async function handleAdmin(env, request, url) {
   if (p === '/api/admin/session' && m === 'GET') return json({ ok: true });
   if (p === '/api/admin/day' && m === 'GET') return day(env, url);
   if (p === '/api/admin/pending' && m === 'GET') return pending(env);
+  if (p === '/api/admin/retention' && m === 'GET') return json(await assess(env));
   if (p === '/api/admin/closures' && m === 'GET') return closures(env);
   if (p === '/api/admin/closures' && m === 'POST') return closeDay(env, request);
   if (p === '/api/admin/closures' && m === 'DELETE') return openDay(env, url);

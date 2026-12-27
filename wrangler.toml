@@ -32,7 +32,10 @@ new_sqlite_classes = ["Slot"]
 # row to 'expired' in D1 rather than leaving it at awaiting_payment forever.
 # HOLD_MINUTES is 10, so a five-minute sweep catches one soon after it lapses.
 [triggers]
-crons = ["*/5 * * * *"]
+# */5 sweeps lapsed payment holds. The daily 01:15 UTC (03:15 SAST) run applies
+# the retention periods published at /legal#data — a quiet hour, and nothing
+# that needs to be prompt.
+crons = ["*/5 * * * *", "15 1 * * *"]
 
 [vars]
 PARK_NAME = "The Ropes Cable Wake Park"
@@ -45,6 +48,7 @@ OPEN_HOUR = "8"
 LAST_SLOT_HOUR = "16"
 PAYMENT_PROVIDER = "yoco"    # "yoco" | "stripe" — swap freely, see src/payments
 PUBLIC_ORIGIN = "https://theropes.co.za"
+RETENTION_DRY_RUN = "true"   # "false" arms the purge; it deletes customer data
 
 # Secrets — set with `wrangler secret put <NAME>`, never commit:
 #   YOCO_SECRET_KEY          YOCO_WEBHOOK_SECRET

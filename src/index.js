@@ -3,6 +3,7 @@ import { provider } from './payments/index.js';
 import { sendIndemnity, parseConnectEvent } from './docusign.js';
 import { send, confirmationHtml } from './email.js';
 import { handleAdmin } from './admin.js';
+import { purge } from './retention.js';
 
 export { Slot };
 
@@ -197,8 +198,15 @@ export default {
     return env.ASSETS.fetch(request);
   },
 
-  // Sweeps lapsed holds so seats don't sit locked after an abandoned checkout.
+  // Two schedules share this handler: the five-minute hold sweep, and a daily
+  // retention pass. event.cron says which one fired.
   async scheduled(event, env, ctx) {
+    if (event.cron === '15 1 * * *') {
+      const r = await purge(env);
+      console.log('retention', r.dryRun ? '(dry run)' : '(live)', JSON.stringify(r.counts));
+      return;
+    }
+
     const { results } = await env.DB.prepare(
       "SELECT id,slot_key,riders FROM booking WHERE status='awaiting_payment' AND hold_expires_at < ?")
       .bind(now()).all();

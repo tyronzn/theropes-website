@@ -108,6 +108,7 @@ input:focus{outline:none;border-color:var(--blush)}
       <button class="tab on" data-tab="pending">Approvals <span class="n hide" id="pendCount">0</span></button>
       <button class="tab" data-tab="day">The Day</button>
       <button class="tab" data-tab="closures">Closed Days</button>
+      <button class="tab" data-tab="retention">Retention</button>
     </div>
 
     <div class="flag" id="err"></div>
@@ -128,6 +129,12 @@ input:focus{outline:none;border-color:var(--blush)}
         </div>
       </div>
       <div id="dayBody"></div>
+    </section>
+
+    <!-- retention -->
+    <section id="t-retention" class="hide">
+      <div class="card" id="retHead"><p class="empty">Loading…</p></div>
+      <div id="retBody"></div>
     </section>
 
     <!-- closures -->
@@ -208,11 +215,12 @@ $('logout').onclick = async () => {
 
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
-  ['pending','day','closures'].forEach(k => $('t-' + k).classList.toggle('hide', k !== t.dataset.tab));
+  ['pending','day','retention','closures'].forEach(k => $('t-' + k).classList.toggle('hide', k !== t.dataset.tab));
   flag($('err'), '');
   if(t.dataset.tab === 'pending')  loadPending();
   if(t.dataset.tab === 'day')      loadDay();
   if(t.dataset.tab === 'closures') loadClosures();
+  if(t.dataset.tab === 'retention') loadRetention();
 });
 
 /* --------------------------------------------------------------- approvals */
@@ -381,6 +389,59 @@ $('clList').addEventListener('click', async e => {
   try { await api('/api/admin/closures?day=' + day, {method:'DELETE'}); loadClosures(); }
   catch(err){ flag($('err'), err.message); }
 });
+
+/* ------------------------------------------------------------- retention */
+
+async function loadRetention(){
+  $('retHead').innerHTML = '<p class="empty">Loading…</p>';
+  $('retBody').innerHTML = '';
+  try {
+    const r = await api('/api/admin/retention');
+    const mode = r.dryRun
+      ? '<span class="tag">Dry run — nothing is deleted</span>'
+      : '<span class="tag solid">Live — the daily run deletes these</span>';
+    $('retHead').innerHTML =
+      mode +
+      '<div class="totals" style="border-top:none;padding-top:14px;margin-top:14px">' +
+        '<div><b>' + r.counts.due + '</b><span>Past retention</span></div>' +
+        '<div><b>' + r.counts.held + '</b><span>Held back</span></div>' +
+        '<div><b>' + r.counts.eventLog + '</b><span>Log rows</span></div>' +
+      '</div>' +
+      '<p class="meta" style="margin:14px 0 0">Booking records are kept ' + r.retainYears +
+      ' years; a waiver signed for an under-18 until that rider turns ' + r.minorUntilAge +
+      '. Anything dated before <b>' + esc(r.cutoff) + '</b> is in scope.</p>' +
+      r.notes.map(function(n){ return '<p class="meta" style="margin:10px 0 0">' + esc(n) + '</p>'; }).join('');
+
+    var h = '';
+    if(r.due.length){
+      h += '<div class="slot-h">Past retention — would be deleted</div>';
+      h += r.due.map(function(b){
+        return '<div class="card">' +
+          '<div class="who">' + esc(b.name) + '</div>' +
+          '<div class="meta"><span class="ref">' + esc(b.id) + '</span> · ' + esc(b.slot_date) +
+            ' · ' + esc(String(b.status).replace(/_/g, ' ')) + '</div>' +
+          (b.envelope_id ? '<div style="margin-top:8px"><span class="tag faint">Envelope still at provider</span></div>' : '') +
+        '</div>';
+      }).join('');
+    }
+    if(r.held.length){
+      h += '<div class="slot-h">Held back — not old enough to delete</div>';
+      h += r.held.map(function(b){
+        var why = b.hold === 'under_18_no_dob'
+          ? 'No date of birth on record, so we cannot prove this is safe to delete. Kept.'
+          : 'Kept until ' + esc(b.until) + ', when this rider turns 21.';
+        return '<div class="card">' +
+          '<div class="who">' + esc(b.name) +
+            ' <span class="tag solid" style="vertical-align:4px">Under 18</span></div>' +
+          '<div class="meta"><span class="ref">' + esc(b.id) + '</span> · ' + esc(b.slot_date) + '</div>' +
+          '<div class="meta" style="margin-top:4px">' + why + '</div>' +
+        '</div>';
+      }).join('');
+    }
+    if(!r.due.length && !r.held.length) h = '<p class="empty">Nothing is past its retention date.</p>';
+    $('retBody').innerHTML = h;
+  } catch(e){ $('retHead').innerHTML = ''; flag($('err'), e.message); }
+}
 
 /* -------------------------------------------------------------------- boot */
 

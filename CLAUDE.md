@@ -59,6 +59,7 @@ src/slot.js      Durable Object — one per slot, owns capacity and holds
 src/bookings …   booking lifecycle lives in index.js for now
 src/payments/    provider adapters behind one interface
 src/admin.js     admin auth (password secret + signed cookie) and admin API
+src/retention.js applies the retention periods published on /legal#data
 src/docusign.js  JWT grant auth + envelope creation + Connect webhook parsing
 src/email.js     Resend
 schema.sql       D1 tables and seed rates
@@ -122,14 +123,26 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
    view takes the money first and then cancels. If that decline flow is ever
    changed, this clause is a promise that has to change with it.
 
-10. **Nothing enforces retention.** `legal.html#data` now promises deletion
-    after three years, and the only `DELETE` anywhere in `src/` reopens a
-    closed day. The cron sweep sets bookings to `expired`; it has never
-    removed a row. Honour the promise by hand, or build the purge — carefully,
-    because it deletes customer data irreversibly against production D1.
-    An under-18 record must survive to age 21, so a purge keyed only on
-    `slot_date` would breach the policy it is meant to keep. `booking.dob`
-    is nullable, so age is not always knowable; `minor` is the flag to trust.
+10. **Retention is built but not armed.** `src/retention.js` applies the
+    periods in `legal.html#data`. A second cron (`15 1 * * *`, 03:15 SAST)
+    calls it; `event.cron` in `scheduled()` keeps it apart from the
+    five-minute hold sweep. `GET /api/admin/retention` returns the same
+    report, and the admin view's **Retention** tab shows it.
+
+    It runs **dry** — `RETENTION_DRY_RUN = "true"` in `wrangler.toml`. Dry
+    runs delete nothing and record `retention_dry_run` in `event_log`.
+    Setting it to `"false"` arms a job that irreversibly deletes customer
+    data from production D1. Read the tab first.
+
+    The under-18 rule is the delicate part: a purge keyed on `slot_date`
+    alone would destroy exactly the records the policy protects. A row
+    flagged `minor` goes only once `dob` + 21 years has passed, and a minor
+    with no usable `dob` is never deleted — tested at both one-day edges.
+
+    Out of reach from here: the signed PDFs live with the e-signature
+    provider, so deleting a booking row does not remove the envelope. That
+    needs a retention rule in their console. The report says so when any
+    due row still has an `envelope_id`.
 
 ## Conventions
 

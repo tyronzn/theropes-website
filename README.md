@@ -54,6 +54,7 @@ Admin, all behind the session cookie:
 | POST | `/api/admin/bookings/:id/decline` | → `cancelled`, seat released |
 | GET | `/api/admin/day?date=` | every booking on a day, plus totals |
 | GET/POST/DELETE | `/api/admin/closures` | list, close and re-open days |
+| GET | `/api/admin/retention` | what is past its retention date, and what is held back and why |
 
 A cron trigger sweeps holds that lapsed without payment.
 
@@ -69,6 +70,33 @@ npx wrangler secret put ADMIN_PASSWORD     # make it long; it is the only key
 There is no user table and no password hash stored anywhere. The session cookie
 carries its own expiry plus an HMAC of that expiry signed with the password
 itself, so changing the secret signs everyone out. Sessions last 12 hours.
+
+## Retention
+
+`src/retention.js` applies the periods published on `/legal#data`: booking
+records for three years, and a waiver signed for an under-18 until that rider
+turns 21. A daily cron (`15 1 * * *`, 03:15 SAST) runs it, separate from the
+five-minute hold sweep.
+
+It is **dry by default**:
+
+```toml
+RETENTION_DRY_RUN = "true"    # "false" arms it
+```
+
+A dry run deletes nothing and writes `retention_dry_run` to `event_log` with
+what it would have done. The **Retention** tab in `/admin` shows the same
+report — read it before arming anything, because the live run deletes
+customer data from production D1 and cannot be undone.
+
+Two things it deliberately will not do:
+
+- It never deletes a row flagged `minor` until `dob` + 21 years has passed,
+  and never at all if that row has no usable `dob`. A purge keyed on the slot
+  date alone would destroy the records the policy exists to protect.
+- It cannot delete the signed PDFs. Those live with the e-signature provider;
+  removing the booking row here leaves the envelope there. That needs a
+  retention rule set in their console.
 
 **Until `ADMIN_PASSWORD` is set, `/admin` and every `/api/admin/*` route
 return 404.** That is deliberate: a half-configured deploy is shut, not open.
