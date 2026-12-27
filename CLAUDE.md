@@ -105,8 +105,29 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
    and declines Home Towers guests, closes and re-opens days, and lists a day's
    riders with totals. Declining releases the seat back to the `Slot` object.
    Cancelling an ordinary booking is now built — `POST /api/admin/bookings/
-   :id/cancel`, which releases the seat. Still missing: editing one, and any
-   view of `expired`/`cancelled` history.
+   :id/cancel`, which releases the seat.
+
+   The **Bookings** tab (added 2026-12-27) is every booking across every
+   date, which the day sheet cannot give because it is keyed on one date
+   and shows only bookings that survived to be ridden. `GET /api/admin/
+   bookings` takes `q` (reference, name, email or phone), `status`, `from`,
+   `to`, `limit` and `offset`, and returns a per-status tally for the same
+   search so the filter chips can carry counts. `%` and `_` in `q` are
+   escaped with an explicit `ESCAPE` clause — unescaped, a search for `%`
+   silently returns the whole table.
+
+   It deliberately includes `cancelled` and `expired`, which are most of the
+   reason to look: someone ringing about a booking that vanished is holding
+   a reference the day sheet will never show. Those rows are dimmed and have
+   no action on them.
+
+   This tab is also **the only screen that reaches the cancel endpoint**.
+   That endpoint existed and was tested but was unreachable — the day tab
+   even told Tyron to "cancel them yourself" with no button to do it. The
+   confirm says plainly that no money moves, because refunds are not
+   automated anywhere in this codebase.
+
+   Still missing: editing a booking.
 
    **Staff login** is linked as the last item in the footer's bottom row on
    all nine public pages, not in the nav, which is customer-facing. The

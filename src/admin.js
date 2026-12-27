@@ -172,6 +172,91 @@ async function day(env, url) {
   });
 }
 
+const STATUSES = ['awaiting_payment', 'paid', 'awaiting_approval',
+                  'confirmed', 'cancelled', 'expired'];
+
+/**
+ * Every booking, across every date — the searchable history the day sheet
+ * cannot give you, because it is keyed on one date and hides anything that
+ * did not survive to be ridden.
+ *
+ * Deliberately includes `cancelled` and `expired`. They are most of the
+ * reason to look: a customer ringing about a booking that vanished is
+ * holding a reference that the day sheet will never show.
+ *
+ * `q` matches reference, name, email or phone. `%` and `_` in it are escaped,
+ * so a search for "%" finds the bookings containing a percent sign rather
+ * than silently returning the whole table.
+ */
+async function bookings(env, url) {
+  const q = (url.searchParams.get('q') || '').trim();
+  const status = url.searchParams.get('status') || '';
+  const from = url.searchParams.get('from') || '';
+  const to = url.searchParams.get('to') || '';
+  const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 100);
+  const offset = Math.max(Number(url.searchParams.get('offset')) || 0, 0);
+
+  if (status && !STATUSES.includes(status)) return json({ error: 'unknown status' }, 400);
+  for (const [name, v] of [['from', from], ['to', to]]) {
+    if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return json({ error: `${name} must be YYYY-MM-DD` }, 400);
+  }
+
+  // Everything but the status filter, so the tally below can count each
+  // status within the same search rather than within its own.
+  const where = [], args = [];
+  if (q) {
+    const like = `%${q.replace(/[\\%_]/g, c => '\\' + c)}%`;
+    where.push(`(b.id LIKE ?1 ESCAPE '\\' OR b.name LIKE ?1 ESCAPE '\\'
+              OR b.email LIKE ?1 ESCAPE '\\' OR b.phone LIKE ?1 ESCAPE '\\')`);
+    args.push(like);
+  }
+  if (from) { where.push(`b.slot_date >= ?${args.length + 1}`); args.push(from); }
+  if (to)   { where.push(`b.slot_date <= ?${args.length + 1}`); args.push(to); }
+  const base = where.length ? 'WHERE ' + where.join(' AND ') : '';
+
+  const { results: tally } = await env.DB.prepare(
+    `SELECT b.status, COUNT(*) AS n FROM booking b ${base} GROUP BY b.status`).bind(...args).all();
+  const counts = Object.fromEntries(STATUSES.map(s => [s, 0]));
+  let matched = 0;
+  for (const row of tally) { counts[row.status] = row.n; matched += row.n; }
+
+  const full = status ? `${base}${base ? ' AND' : 'WHERE'} b.status = ?${args.length + 1}` : base;
+  const fullArgs = status ? [...args, status] : args;
+  const total = status ? (counts[status] || 0) : matched;
+
+  // Newest slot first: the thing being looked up is nearly always recent.
+  const { results } = await env.DB.prepare(
+    `SELECT b.id,b.status,b.slot_date,b.slot_hour,b.riders,b.boards,b.day_passes,
+            b.amount_cents,b.name,b.email,b.phone,b.minor,b.notes,
+            b.indemnity_status,b.payment_provider,b.payment_ref,b.created_at,
+            r.label AS rate_label
+       FROM booking b JOIN rate r ON r.id = b.rate_id
+       ${full}
+      ORDER BY b.slot_date DESC, b.slot_hour DESC, b.created_at DESC
+      LIMIT ?${fullArgs.length + 1} OFFSET ?${fullArgs.length + 2}`)
+    .bind(...fullArgs, limit, offset).all();
+
+  if (results.length) {
+    const marks = results.map(() => '?').join(',');
+    const { results: people } = await env.DB.prepare(
+      `SELECT booking_id,position,name,minor,indemnity_status,checked_in_at
+         FROM rider WHERE booking_id IN (${marks})
+        ORDER BY booking_id,position`).bind(...results.map(b => b.id)).all();
+    const byBooking = new Map();
+    for (const r of people) {
+      if (!byBooking.has(r.booking_id)) byBooking.set(r.booking_id, []);
+      byBooking.get(r.booking_id).push(r);
+    }
+    for (const b of results) b.riderList = byBooking.get(b.id) || [];
+  }
+
+  return json({
+    bookings: results, counts, total, limit, offset,
+    returned: results.length,
+    more: offset + results.length < total,
+  });
+}
+
 /** Home Towers guest bookings waiting on a thumbs up in the group. */
 async function pending(env) {
   const { results } = await env.DB.prepare(
@@ -238,6 +323,7 @@ export async function handleAdmin(env, request, url) {
   if (p === '/api/admin/session' && m === 'GET') return json({ ok: true });
   if (p === '/api/admin/day' && m === 'GET') return day(env, url);
   if (p === '/api/admin/pending' && m === 'GET') return pending(env);
+  if (p === '/api/admin/bookings' && m === 'GET') return bookings(env, url);
   if (p === '/api/admin/retention' && m === 'GET') return json(await assess(env));
   if (p === '/api/admin/closures' && m === 'GET') return closures(env);
   if (p === '/api/admin/closures' && m === 'POST') return closeDay(env, request);

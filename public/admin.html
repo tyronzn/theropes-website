@@ -80,6 +80,15 @@ input:focus{outline:none;border-color:var(--blush)}
 .login .box{width:100%;max-width:370px}
 .login img{height:52px;margin:0 auto 26px;opacity:.9}
 .hide{display:none}
+.chips{display:flex;gap:7px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid var(--hair)}
+.chip{background:none;border:1px solid var(--hair-2);border-radius:999px;padding:3px 13px;cursor:pointer;font-size:11.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--blush-2)}
+.chip:hover{border-color:var(--blush)}
+.chip.on{background:var(--blush);border-color:var(--blush);color:#000;font-weight:700}
+.chip i{font-style:normal;opacity:.6;margin-left:6px}
+.chip.on i{opacity:.75}
+.ab-dead{opacity:.55}
+.ab-day{font-size:13px;color:var(--blush-2)}
+.ab-count{font-size:12.5px;color:var(--mute);margin:0 0 12px;letter-spacing:.04em}
 @media(max-width:620px){.row{gap:12px}.tab{margin-right:12px;font-size:16px}}
 </style>
 </head>
@@ -113,6 +122,7 @@ input:focus{outline:none;border-color:var(--blush)}
     <div class="tabs">
       <button class="tab on" data-tab="pending">Approvals <span class="n hide" id="pendCount">0</span></button>
       <button class="tab" data-tab="day">The Day</button>
+      <button class="tab" data-tab="all">Bookings</button>
       <button class="tab" data-tab="closures">Closed Days</button>
       <button class="tab" data-tab="retention">Retention</button>
       <button class="tab" data-tab="telegram">Telegram</button>
@@ -136,6 +146,24 @@ input:focus{outline:none;border-color:var(--blush)}
         </div>
       </div>
       <div id="dayBody"></div>
+    </section>
+
+    <!-- every booking, every date -->
+    <section id="t-all" class="hide">
+      <div class="card">
+        <div class="row" style="align-items:flex-end">
+          <div style="flex:1;min-width:230px">
+            <div class="lbl">Search</div>
+            <input type="text" id="abQ" placeholder="Reference, name, email or phone" autocomplete="off">
+          </div>
+          <div style="min-width:160px"><div class="lbl">From</div><input type="date" id="abFrom"></div>
+          <div style="min-width:160px"><div class="lbl">To</div><input type="date" id="abTo"></div>
+          <button class="btn ghost sm" id="abClear"><span>Clear</span></button>
+        </div>
+        <div class="chips" id="abChips"></div>
+      </div>
+      <div id="abBody"></div>
+      <div id="abMore"></div>
     </section>
 
     <!-- retention -->
@@ -247,10 +275,11 @@ $('logout').onclick = async () => {
 
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
-  ['pending','day','retention','closures','telegram'].forEach(k => $('t-' + k).classList.toggle('hide', k !== t.dataset.tab));
+  ['pending','day','all','retention','closures','telegram'].forEach(k => $('t-' + k).classList.toggle('hide', k !== t.dataset.tab));
   flag($('err'), '');
   if(t.dataset.tab === 'pending')  loadPending();
   if(t.dataset.tab === 'day')      loadDay();
+  if(t.dataset.tab === 'all')      loadAll(true);
   if(t.dataset.tab === 'closures') loadClosures();
   if(t.dataset.tab === 'retention') loadRetention();
   if(t.dataset.tab === 'telegram')  loadTelegram();
@@ -397,6 +426,118 @@ $('closeDay').onclick = async () => {
     loadDay();
   } catch(e){ flag($('err'), e.message); }
 };
+
+/* --------------------------------------------- every booking, every date */
+
+/* The day sheet answers "who is riding today". This answers "what happened
+   to TR-48217", which is the question that arrives by phone — and the
+   booking being asked about is usually one the day sheet will not show,
+   because it expired or was cancelled. */
+
+const AB_STATES = [
+  ['',                  'All'],
+  ['confirmed',         'Confirmed'],
+  ['awaiting_approval', 'Awaiting approval'],
+  ['paid',              'Paid'],
+  ['awaiting_payment',  'Awaiting payment'],
+  ['cancelled',         'Cancelled'],
+  ['expired',           'Expired'],
+];
+const AB_DEAD = ['cancelled', 'expired'];
+let abStatus = '', abOffset = 0, abTimer = null;
+
+const abParams = () => {
+  const p = new URLSearchParams();
+  if($('abQ').value.trim()) p.set('q', $('abQ').value.trim());
+  if($('abFrom').value)     p.set('from', $('abFrom').value);
+  if($('abTo').value)       p.set('to', $('abTo').value);
+  if(abStatus)              p.set('status', abStatus);
+  p.set('offset', abOffset);
+  return p;
+};
+
+async function loadAll(reset){
+  if(reset){ abOffset = 0; $('abBody').innerHTML = '<p class="empty">Loading…</p>'; }
+  try {
+    const d = await api('/api/admin/bookings?' + abParams());
+
+    $('abChips').innerHTML = AB_STATES.map(([v, label]) => {
+      const n = v ? (d.counts[v] ?? 0) : Object.values(d.counts).reduce((a,b) => a+b, 0);
+      return '<button class="chip' + (v === abStatus ? ' on' : '') + '" data-st="' + v + '">'
+           + esc(label) + '<i>' + n + '</i></button>';
+    }).join('');
+
+    const rows = d.bookings.map(b => {
+      const dead = AB_DEAD.includes(b.status);
+      const signed = (b.riderList || []).filter(r => r.indemnity_status === 'signed').length;
+      const inAt   = (b.riderList || []).filter(r => r.checked_in_at).length;
+      const n      = (b.riderList || []).length;
+      /* Waiver and check-in counts are worth saying only while the booking is
+         still alive; on a cancelled one they are archaeology. */
+      const marks = dead ? '' :
+          '<span class="tag' + (n && signed === n ? ' solid' : ' faint') + '">'
+        + (n ? signed + ' of ' + n + ' signed' : 'no rider records') + '</span>'
+        + (inAt ? '<span class="tag">' + inAt + ' checked in</span>' : '');
+      return `
+        <div class="card${dead ? ' ab-dead' : ''}" data-id="${esc(b.id)}" data-status="${esc(b.status)}">
+          <div class="row">
+            <div style="flex:1;min-width:240px">
+              <div class="who">${esc(b.name)} <span class="tag" style="vertical-align:4px">${esc(b.status.replace(/_/g,' '))}</span></div>
+              <div class="meta"><span class="ref">${esc(b.id)}</span> · ${esc(b.rate_label)} · ${b.riders} rider${b.riders>1?'s':''} · ${ZAR(b.amount_cents)}</div>
+              <div class="meta ab-day"><b>${longDate(b.slot_date)}</b> at ${hhmm(b.slot_hour)}</div>
+              <div class="meta">${esc(b.email)} · ${esc(b.phone)}</div>
+              ${b.notes ? '<div class="meta" style="margin-top:6px">“' + esc(b.notes) + '”</div>' : ''}
+              <div style="margin-top:10px">${marks}${bookingTags(b)}</div>
+            </div>
+            ${dead ? '' : '<div><button class="btn ghost sm" data-cancel><span>Cancel</span></button></div>'}
+          </div>
+        </div>`;
+    }).join('');
+
+    const head = '<p class="ab-count">' + (d.total
+      ? 'Showing ' + (d.offset + 1) + '–' + (d.offset + d.returned) + ' of ' + d.total
+      : 'Nothing matches that.') + '</p>';
+
+    if(reset) $('abBody').innerHTML = head + rows;
+    else      $('abBody').insertAdjacentHTML('beforeend', rows);
+
+    $('abMore').innerHTML = d.more
+      ? '<p style="margin:14px 0 0"><button class="btn ghost sm" id="abNext"><span>Show more</span></button></p>' : '';
+    if(d.more) $('abNext').onclick = () => { abOffset += d.returned; loadAll(false); };
+  } catch(e){ $('abBody').innerHTML = ''; flag($('err'), e.message); }
+}
+
+/* Typing searches on its own, but not on every keystroke. */
+$('abQ').addEventListener('input', () => {
+  clearTimeout(abTimer);
+  abTimer = setTimeout(() => loadAll(true), 300);
+});
+$('abFrom').addEventListener('change', () => loadAll(true));
+$('abTo').addEventListener('change', () => loadAll(true));
+$('abClear').onclick = () => {
+  $('abQ').value = ''; $('abFrom').value = ''; $('abTo').value = ''; abStatus = '';
+  loadAll(true);
+};
+$('abChips').addEventListener('click', e => {
+  const c = e.target.closest('.chip'); if(!c) return;
+  abStatus = c.dataset.st;
+  loadAll(true);
+});
+
+/* The one place the cancel endpoint is reachable from. It releases the seat
+   back to the Slot object before the row changes — see src/bookingops.js.
+   Refunds are not automated: cancelling here does not move money. */
+$('abBody').addEventListener('click', async e => {
+  const btn = e.target.closest('[data-cancel]'); if(!btn) return;
+  const card = btn.closest('[data-id]'), id = card.dataset.id;
+  if(!confirm('Cancel ' + id + '? The seat goes back to the pool.\n\n'
+            + 'No money moves — any refund owed under /legal#cancellations is yours to make by hand.')) return;
+  btn.disabled = true;
+  try {
+    await api('/api/admin/bookings/' + encodeURIComponent(id) + '/cancel', {method:'POST'});
+    loadAll(true);
+  } catch(err){ flag($('err'), err.message); btn.disabled = false; }
+});
 
 /* --------------------------------------------------------------- closures */
 
