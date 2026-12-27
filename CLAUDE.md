@@ -103,8 +103,18 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
    `expired`/`cancelled` history.
 7. Consider extracting the shared CSS out of `index.html`, `gallery.html` and
    `legal.html` into `public/brand.css`. Three copies now, not two.
-8. **The waiver text lives in two places** — inline in `index.html#waiver` and
-   again on `legal.html`. Change one and the other goes stale. Pick one home.
+8. **The waiver text lives in three places** — inline in `index.html#waiver`,
+   again on `legal.html`, and in the source PDF at `~/Downloads/The Ropes/`.
+   Change one and the others go stale. Pick one home.
+
+   Clause 4 now carries the **under-the-influence declaration** (4.1 fitness
+   unchanged, 4.2 not impaired, 4.3 will not ride after drinking and no refund
+   if stopped), written 2026-12-27 because `legal.html#conduct` published an
+   alcohol rule that the signed form did not cover. Both HTML copies are done.
+   **The PDF is not** — `docs/waiver-amendment-2026-12-27.md` holds the exact
+   wording and says what must not change with it: no clause is renumbered, so
+   5, 6 and the guardian block still match an already-signed form, and no new
+   DocuSign tab is needed. Delete that file once the PDF is reissued.
 9. **Policy gaps — none left open.** Every clause on `legal.html` is either
    something the site already published or a rule Tyron set directly.
 
