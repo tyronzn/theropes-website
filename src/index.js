@@ -2,6 +2,7 @@ import { Slot } from './slot.js';
 import { provider } from './payments/index.js';
 import { sendIndemnity, parseConnectEvent } from './docusign.js';
 import { send, confirmationHtml } from './email.js';
+import { handleAccount, verifyLink, sweepAccountTokens } from './account.js';
 import { handleAdmin } from './admin.js';
 import { purge } from './retention.js';
 
@@ -202,6 +203,8 @@ export default {
     if (p.startsWith('/api/')) {
       try {
         if (p.startsWith('/api/admin/')) return await handleAdmin(env, request, url);
+        if (p.startsWith('/api/account/') || p === '/api/me' || p.startsWith('/api/me/'))
+          return await handleAccount(env, request, url);
         if (p === '/api/rates' && request.method === 'GET') return await getRates(env);
         if (p === '/api/availability' && request.method === 'GET') return await getAvailability(env, url);
         if (p === '/api/bookings' && request.method === 'POST') return await createBooking(env, request);
@@ -217,6 +220,17 @@ export default {
       } catch (e) {
         console.error(e);                 // detail belongs in the logs, not the response
         return json({ error: 'server error' }, 500);
+      }
+    }
+
+    // The sign-in link. Not an asset — it mints a session and redirects, so
+    // the token never settles in the address bar or a browser history entry.
+    if (p === '/account/verify') {
+      try {
+        return await verifyLink(env, request, url);
+      } catch (e) {
+        console.error(e);
+        return Response.redirect(`${env.PUBLIC_ORIGIN || url.origin}/account?error=link`, 302);
       }
     }
 
@@ -240,6 +254,10 @@ export default {
       console.log('retention', r.dryRun ? '(dry run)' : '(live)', JSON.stringify(r.counts));
       return;
     }
+
+    // Lapsed sign-in links and sessions go the same way as lapsed holds.
+    // Not a retention matter — pure housekeeping, so it runs dry-run or not.
+    await sweepAccountTokens(env);
 
     const { results } = await env.DB.prepare(
       "SELECT id,slot_key,riders FROM booking WHERE status='awaiting_payment' AND hold_expires_at < ?")

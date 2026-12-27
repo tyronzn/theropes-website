@@ -245,6 +245,49 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     other way to keep CSS colour control, and the wordmark is only ever
     drawn in blush, so the image wins. Still never a font.
 
+13. **Customer accounts — built, but mute until mail is wired.** `/account`,
+    served from `public/account.html`, handlers in `src/account.js`. Sign in
+    is a link emailed to the customer: **no password exists anywhere**, so
+    there is no reset flow and no hash to leak. Settled 2026-12-27; Tyron
+    picked the link over a password because the park sells a few sessions a
+    year to any one person and a forgotten password becomes a direct message.
+
+    **Bookings are not re-keyed onto an account.** `booking.email` was
+    already indexed, so signing in surfaces every booking ever made with
+    that address, including ones taken long before accounts existed —
+    verified end to end. A `customer` row holds the person, not the
+    bookings, and is created on first successful sign-in, carrying the name
+    and mobile number across from their most recent booking.
+
+    Tokens and sessions are stored as **SHA-256 hashes only**; the raw value
+    exists in the email and the cookie and nowhere else. A sign-in link is
+    single use (burned with a conditional `UPDATE ... WHERE used_at IS NULL`,
+    so a mail client prefetching the link cannot mint a second session) and
+    lasts 15 minutes. Sessions live in D1, not in a signed cookie, so signing
+    out and deleting an account actually revoke — tested. The five-minute
+    cron sweeps lapsed tokens and sessions alongside lapsed holds.
+
+    `src/email.js` `send()` now **returns a boolean** instead of silently
+    doing nothing. A confirmation that vanishes is a nuisance; a sign-in link
+    that vanishes is a locked door with no error on it, so `/api/account/
+    login-link` answers **503** and deletes the token it just wrote. That is
+    the live behaviour today: `RESEND_API_KEY` is unset, so the page is
+    reachable and honest rather than broken and silent.
+
+    Deleting an account removes the person and their sessions but **not**
+    their bookings, which stay for the periods at `/legal#data` — a signed
+    indemnity is evidence. Said on the page and on `/legal#data`, which also
+    now records what an account holds and that no password is stored.
+
+    `customer_session.customer_id` has a foreign key onto `customer(id)`, so
+    rows must be deleted sessions-first; `deleteAccount` does.
+
+    Two limits worth knowing. A customer's own booking shows its rate label,
+    which for a member is a non-public label — their own receipt, not the
+    public rate card, so it stays. And the nav collapse breakpoint moved
+    **980px → 1100px** in both `brand.css` and `nav.js`: a ninth item made
+    the bar wrap between those widths. Change the two together.
+
 ## Conventions
 
 - Plain ES modules, no build step, no framework. Keep it that way unless there's

@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Bookings — The Ropes</title>
+<meta name="description" content="Sign in to see your bookings and riding history at The Ropes Cable Wake Park.">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800&family=Archivo:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/brand.css">
+<style>
+.panel{background:var(--ink-2);border:1px solid var(--hair);border-radius:var(--r-lg);padding:clamp(24px,4vw,40px);max-width:560px}
+.field{display:block;margin:20px 0 0}
+.field label{display:block;font-family:var(--f-cond);font-weight:700;font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--blush);margin-bottom:8px}
+.field input{width:100%;background:var(--ink);border:1px solid var(--hair);border-radius:var(--r-sm);color:var(--blush);font-family:var(--f-body);font-size:16px;padding:14px 16px}
+.field input:focus{outline:none;border-color:var(--blush)}
+.msg{margin-top:18px;font-size:14.5px;line-height:1.6}
+.msg.bad{color:#E8C8C8;border-left:2px solid var(--blush);padding-left:14px}
+.msg.good{color:var(--blush-2)}
+.who{display:flex;align-items:baseline;justify-content:space-between;gap:18px;flex-wrap:wrap;border-bottom:1px solid var(--hair);padding-bottom:18px;margin-bottom:30px}
+.who b{font-family:var(--f-cond);font-weight:800;font-style:italic;font-size:clamp(22px,3vw,30px);text-transform:uppercase;color:var(--blush);letter-spacing:.01em}
+.who span{font-size:13px;color:var(--mute)}
+.linkish{background:none;border:0;padding:0;font:inherit;color:var(--mute);text-decoration:underline;cursor:pointer}
+.linkish:hover{color:var(--blush)}
+.bk{display:grid;grid-template-columns:1fr auto;gap:6px 20px;align-items:start;padding:20px 0;border-bottom:1px solid var(--hair)}
+.bk .when{font-family:var(--f-cond);font-weight:700;font-size:clamp(17px,2.2vw,22px);text-transform:uppercase;color:var(--blush);letter-spacing:.02em}
+.bk .meta{font-size:13.5px;color:var(--mute)}
+.bk .amt{font-family:var(--f-cond);font-weight:800;font-size:clamp(18px,2.4vw,24px);color:var(--blush);text-align:right;line-height:1}
+.bk .ref{font-size:12px;color:var(--mute);text-align:right;letter-spacing:.04em}
+.tag{display:inline-block;font-family:var(--f-cond);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.08em;padding:3px 9px;border:1px solid var(--hair);border-radius:999px;color:var(--mute);margin-top:6px}
+.tag.ok{color:var(--ink);background:var(--blush);border-color:var(--blush)}
+.tag.wait{color:var(--blush);border-color:var(--blush)}
+.tag.dead{opacity:.6;font-style:italic}
+.grp{margin-top:38px}
+.grp h3{font-family:var(--f-cond);font-weight:800;font-style:italic;font-size:clamp(20px,2.6vw,26px);text-transform:uppercase;color:var(--blush);letter-spacing:.01em;margin:0 0 4px}
+.grp p.sub{font-size:13.5px;color:var(--mute);margin:0 0 6px}
+.danger{margin-top:48px;border-top:1px solid var(--hair);padding-top:24px}
+.danger p{font-size:13px;color:var(--mute);max-width:62ch;margin:0 0 12px}
+.hide{display:none}
+</style>
+</head>
+<body>
+
+<header class="nav" id="nav">
+  <div class="nav-in">
+    <a class="nav-logo" href="/" aria-label="The Ropes"><img class="logo" src="/the-ropes-logo.svg" alt="The Ropes"></a>
+    <nav class="nav-links">
+      <a href="/park">Park</a>
+      <a href="/rates">Rates</a>
+      <a href="/book">Book</a>
+      <a href="/home-towers">Home Towers</a>
+      <a href="/visiting">Visiting</a>
+      <a href="/gallery">Gallery</a>
+      <a href="/waiver">Waiver</a>
+      <a href="/legal">Legal</a>
+      <a href="/account" class="on">My Bookings</a>
+    </nav>
+    <a class="btn btn-solid btn-sm" href="/book"><span>Book a Slot</span></a>
+    <button class="nav-burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="drawer"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<div class="nav-drawer" id="drawer">
+  <a href="/park">Park</a>
+  <a href="/rates">Rates</a>
+  <a href="/book">Book</a>
+  <a href="/home-towers">Home Towers</a>
+  <a href="/visiting">Visiting</a>
+  <a href="/gallery">Gallery</a>
+  <a href="/waiver">Waiver</a>
+  <a href="/legal">Legal</a>
+  <a href="/account" class="on">My Bookings</a>
+  <a class="btn btn-solid" href="/book"><span>Book a Slot</span></a>
+</div>
+
+<main>
+<section class="page-top">
+  <div class="wrap">
+    <div class="banner-row left"><div class="banner"><b>My Bookings</b></div></div>
+
+    <!-- checking the session -->
+    <p id="boot" class="lead" style="margin-top:26px">Checking…</p>
+
+    <!-- signed out -->
+    <div id="signedOut" class="hide" style="margin-top:26px">
+      <p class="lead" style="max-width:56ch">Enter the email address you book with. We will send you a
+        link that signs you in — no password to remember, and no password to lose.</p>
+      <div class="panel" style="margin-top:28px">
+        <form id="linkForm" novalidate>
+          <div class="field">
+            <label for="email">Email address</label>
+            <input id="email" type="email" name="email" autocomplete="email" inputmode="email"
+                   placeholder="you@example.com" required>
+          </div>
+          <p style="margin-top:22px">
+            <button class="btn btn-solid" type="submit" id="go"><span>Email me a link</span></button>
+          </p>
+        </form>
+        <div id="formMsg" class="msg hide"></div>
+      </div>
+      <p class="note" style="margin-top:22px;max-width:60ch">Signing in for the first time creates your
+        account. If you have booked with us before, those bookings will already be there.</p>
+    </div>
+
+    <!-- signed in -->
+    <div id="signedIn" class="hide" style="margin-top:26px">
+      <div class="who">
+        <b id="whoName">Rider</b>
+        <span><span id="whoEmail"></span> · <button class="linkish" id="signOut" type="button">Sign out</button></span>
+      </div>
+      <div id="list"></div>
+      <div class="danger">
+        <h3 style="font-family:var(--f-cond);font-weight:700;font-size:16px;text-transform:uppercase;letter-spacing:.06em;color:var(--blush);margin:0 0 10px">Closing your account</h3>
+        <p>Deleting your account removes your details and signs you out everywhere. It does not delete
+          your booking records or a signed indemnity form — those are kept for the periods published on
+          our <a href="/legal#data">data page</a>, because a signed indemnity is evidence and is not
+          ours alone to discard. You can sign in again at any time with the same email address.</p>
+        <button class="linkish" id="del" type="button">Delete my account</button>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <img class="logo" src="/the-ropes-logo.svg" alt="The Ropes" style="height:46px;margin-bottom:16px">
+        <p style="font-size:14px;max-width:34ch">The Ropes Cable Wake Park. Community project, two tower cable, situated at Ballito Lakes. From the ground up.</p>
+      </div>
+      <div><h5>Ride</h5><ul><li><a href="/rates">Riding rates</a></li><li><a href="/book">Book a slot</a></li><li><a href="/account">My bookings</a></li><li><a href="/park#learn">Learn to ride</a></li><li><a href="/home-towers">Home Towers</a></li></ul></div>
+      <div><h5>Before You Come</h5><ul><li><a href="/visiting">Farm parking rules</a></li><li><a href="/legal#waiver">Liability waiver</a></li><li><a href="/legal">Policies &amp; legal</a></li><li><a href="/visiting#faq">FAQ</a></li><li><a href="/gallery">Gallery</a></li><li><a href="/park">The park</a></li></ul></div>
+      <div><h5>Find Us</h5><ul>
+        <li>The Ropes Cable Wake Park</li><li>Situated at Ballito Lakes, KZN</li>
+        <li><a href="https://www.instagram.com/theropes.co">@theropes.co</a></li><li>Contact us through Instagram</li></ul></div>
+    </div>
+    <div class="foot-base"><span>© 2026 The Ropes. All rights reserved.</span><span><a href="/legal#waiver">Waiver</a> · <a href="/legal#parking">Park Rules</a> · <a href="/legal#cancellations">Cancellations</a> · <a href="/legal">Legal</a> &middot; <a href="/admin">Staff login</a></span></div>
+    <div class="foot-credit">Website design by the one, the only, the legend <b>Tyron</b></div>
+  </div>
+</footer>
+<script src="/nav.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+const rand = cents => 'R' + (cents / 100).toLocaleString('en-ZA', { maximumFractionDigits: 0 });
+const hhmm = h => String(h).padStart(2, '0') + ':00';
+
+function prettyDate(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return DAYS[dt.getUTCDay()] + ', ' + d + ' ' + MONTHS[m - 1] + ' ' + y;
+}
+
+const LABEL = {
+  confirmed:         ['Confirmed', 'ok'],
+  paid:              ['Paid', 'ok'],
+  awaiting_approval: ['Awaiting approval', 'wait'],
+  awaiting_payment:  ['Payment not finished', 'wait'],
+  cancelled:         ['Cancelled', 'dead'],
+  expired:           ['Expired', 'dead'],
+  held:              ['Holding', 'wait'],
+};
+
+function card(b) {
+  const [text, cls] = LABEL[b.status] || [b.status, ''];
+  const bits = [b.rate_label, b.riders + (b.riders === 1 ? ' rider' : ' riders')];
+  if (b.boards) bits.push(b.boards + (b.boards === 1 ? ' board' : ' boards'));
+  if (b.day_passes) bits.push(b.day_passes + ' day pass' + (b.day_passes === 1 ? '' : 'es'));
+  if (b.indemnity_status === 'signed') bits.push('indemnity signed');
+  else if (b.status === 'confirmed') bits.push('indemnity outstanding');
+
+  const el = document.createElement('div');
+  el.className = 'bk';
+  el.innerHTML =
+    '<div><div class="when"></div><div class="meta"></div><span class="tag"></span></div>' +
+    '<div><div class="amt"></div><div class="ref"></div></div>';
+  el.querySelector('.when').textContent = prettyDate(b.slot_date) + ' · ' + hhmm(b.slot_hour) + '–' + hhmm(b.slot_hour + 1);
+  el.querySelector('.meta').textContent = bits.join(' · ');
+  const tag = el.querySelector('.tag');
+  tag.textContent = text;
+  if (cls) tag.classList.add(cls);
+  el.querySelector('.amt').textContent = b.amount_cents ? rand(b.amount_cents) : 'No charge';
+  el.querySelector('.ref').textContent = b.id;
+  return el;
+}
+
+function group(title, sub, rows) {
+  const g = document.createElement('div');
+  g.className = 'grp';
+  const h = document.createElement('h3'); h.textContent = title; g.appendChild(h);
+  if (sub) { const p = document.createElement('p'); p.className = 'sub'; p.textContent = sub; g.appendChild(p); }
+  rows.forEach(b => g.appendChild(card(b)));
+  return g;
+}
+
+function render(bookings) {
+  const list = $('#list');
+  list.textContent = '';
+  if (!bookings.length) {
+    const p = document.createElement('p');
+    p.className = 'lead';
+    p.style.maxWidth = '56ch';
+    p.textContent = 'Nothing here yet. Book a slot and it will show up on this page.';
+    list.appendChild(p);
+    const a = document.createElement('a');
+    a.className = 'btn btn-solid';
+    a.href = '/book';
+    a.style.marginTop = '22px';
+    a.innerHTML = '<span>Book a Slot →</span>';
+    list.appendChild(a);
+    return;
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  const live = ['confirmed', 'paid', 'awaiting_approval', 'awaiting_payment', 'held'];
+  const upcoming = bookings.filter(b => b.slot_date >= today && live.includes(b.status))
+                           .sort((a, b) => a.slot_date.localeCompare(b.slot_date) || a.slot_hour - b.slot_hour);
+  const past = bookings.filter(b => !upcoming.includes(b));
+
+  if (upcoming.length) list.appendChild(group('Coming up', null, upcoming));
+  if (past.length) list.appendChild(group('History', 'Everything else, most recent first.', past));
+}
+
+async function load() {
+  const res = await fetch('/api/me', { headers: { Accept: 'application/json' } });
+  if (res.status === 401) return showSignedOut();
+  if (!res.ok) return showSignedOut('Something went wrong on our side. Try again in a moment.');
+  const me = await res.json();
+
+  $('#boot').classList.add('hide');
+  $('#signedIn').classList.remove('hide');
+  $('#whoName').textContent = me.name || 'Rider';
+  $('#whoEmail').textContent = me.email;
+
+  const bres = await fetch('/api/me/bookings', { headers: { Accept: 'application/json' } });
+  render(bres.ok ? (await bres.json()).bookings : []);
+}
+
+function showSignedOut(message) {
+  $('#boot').classList.add('hide');
+  $('#signedIn').classList.add('hide');
+  $('#signedOut').classList.remove('hide');
+  if (LINK_ERROR)
+    message = message || 'That link has expired or has already been used. Enter your email for a fresh one.';
+  if (message) say(message, 'bad');
+}
+
+function say(text, kind) {
+  const m = $('#formMsg');
+  m.textContent = text;
+  m.className = 'msg ' + kind;
+}
+
+$('#linkForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const email = $('#email').value.trim();
+  if (!email) return say('Enter your email address first.', 'bad');
+  const btn = $('#go');
+  btn.disabled = true;
+  btn.querySelector('span').textContent = 'Sending…';
+  try {
+    const res = await fetch('/api/account/login-link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      say('Check your email — a sign-in link is on its way to ' + email +
+          '. It works once and lasts 15 minutes.', 'good');
+      $('#linkForm').classList.add('hide');
+    } else {
+      say(data.error || 'That did not work. Try again in a moment.', 'bad');
+    }
+  } catch {
+    say('No connection. Check your signal and try again.', 'bad');
+  } finally {
+    btn.disabled = false;
+    btn.querySelector('span').textContent = 'Email me a link';
+  }
+});
+
+$('#signOut').addEventListener('click', async () => {
+  await fetch('/api/account/logout', { method: 'POST' });
+  location.href = '/account';
+});
+
+$('#del').addEventListener('click', async () => {
+  if (!confirm('Delete your account? Your bookings stay on record for the periods published on our data page. You can sign in again any time with the same email.')) return;
+  const res = await fetch('/api/me', { method: 'DELETE' });
+  if (res.ok) location.href = '/account';
+});
+
+// Read the outcome of a sign-in attempt before tidying it out of the address
+// bar — otherwise a reload would silently repeat whatever just failed.
+const LINK_ERROR = new URLSearchParams(location.search).get('error') === 'link';
+if (location.search) history.replaceState(null, '', '/account');
+load();
+</script>
+</body>
+</html>

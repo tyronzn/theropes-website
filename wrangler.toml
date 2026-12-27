@@ -10,7 +10,8 @@ not_found_handling = "404-page"
 # Assets are normally served before the Worker runs, and /admin would resolve
 # to /admin.html on its own. Run the Worker first on those paths so the admin
 # shell is withheld entirely when ADMIN_PASSWORD is not configured.
-run_worker_first = ["/admin", "/admin.html"]
+# /account/verify is not a file; the Worker mints the session and redirects.
+run_worker_first = ["/admin", "/admin.html", "/account/verify"]
 
 # Booking data
 [[d1_databases]]

@@ -95,7 +95,7 @@ header.nav--hero.stuck .nav-logo{opacity:1;transform:none;pointer-events:auto}
 .nav-drawer a:last-of-type{border-bottom:0}
 .nav-drawer a.on,.nav-drawer a:hover{color:var(--blush)}
 .nav-drawer .btn{margin-top:20px;width:calc(100% - 14px);margin-inline:7px}
-@media(max-width:980px){
+@media(max-width:1100px){
   .nav-links{display:none}
   .nav-burger{display:block}
   .nav-in>.btn{display:none}

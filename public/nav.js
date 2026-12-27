@@ -29,7 +29,7 @@
     });
     // A resize past the breakpoint leaves the drawer stranded open.
     addEventListener('resize', function () {
-      if (innerWidth > 980) setOpen(false);
+      if (innerWidth > 1100) setOpen(false);
     });
   }
 })();
