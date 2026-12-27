@@ -105,8 +105,14 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
 8. **The waiver text lives in two places** — inline in `index.html#waiver` and
    again on `legal.html`. Change one and the other goes stale. Pick one home.
 9. **Policy gaps.** `legal.html` otherwise states only what the site already
-   published. Still unwritten, and Tyron's call: a minimum riding age, alcohol
-   and conduct, and data retention periods under POPIA.
+   published. Still unwritten, and Tyron's call: a minimum riding age, and
+   alcohol and conduct rules.
+
+   Retention **is** written (`legal.html#data`), to Tyron's rules: booking
+   records and signed waivers for three years, and a waiver signed for an
+   under-18 until that rider turns 21, since their claim window only opens at
+   18. Providers are described by role, not named, so switching payment
+   provider does not strand the page.
 
    Cancellation **is** now written (`legal.html#cancellations`), to Tyron's
    rules: 24 hours' notice to move or refund, inside that a move only, no-show
@@ -115,6 +121,15 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
    is refunded in full — which matters, because the decline path in the admin
    view takes the money first and then cancels. If that decline flow is ever
    changed, this clause is a promise that has to change with it.
+
+10. **Nothing enforces retention.** `legal.html#data` now promises deletion
+    after three years, and the only `DELETE` anywhere in `src/` reopens a
+    closed day. The cron sweep sets bookings to `expired`; it has never
+    removed a row. Honour the promise by hand, or build the purge — carefully,
+    because it deletes customer data irreversibly against production D1.
+    An under-18 record must survive to age 21, so a purge keyed only on
+    `slot_date` would breach the policy it is meant to keep. `booking.dob`
+    is nullable, so age is not always knowable; `minor` is the flag to trust.
 
 ## Conventions
 
