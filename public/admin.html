@@ -49,6 +49,16 @@ header.bar{border-bottom:1px solid var(--hair);background:var(--ink-2);position:
 header.bar .inner{display:flex;align-items:center;gap:20px;padding:14px 0}
 header.bar .logo{height:30px;opacity:.9}
 header.bar .sp{flex:1}
+.gl{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px;margin-top:18px}
+.gl-card{border:1px solid var(--hair);border-radius:var(--r-md);overflow:hidden;background:var(--ink-2)}
+.gl-card img{width:100%;aspect-ratio:1;object-fit:cover;background:var(--ink-3)}
+.gl-body{padding:10px 11px}
+.gl-body input{margin-bottom:6px;padding:7px 9px;font-size:13px}
+.gl-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.gl-acts .btn{padding:4px 10px}.gl-acts .btn>span{font-size:12px}
+.gl-drop{border:1px dashed var(--hair-2);border-radius:var(--r-md);padding:26px;text-align:center;cursor:pointer;transition:.15s}
+.gl-drop:hover,.gl-drop.over{background:rgba(232,200,200,.06);border-color:var(--blush-2)}
+.gl-n{font:700 11px/1 Archivo,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
 .who{font:600 13px/1 Archivo,sans-serif;color:var(--mute);margin-right:14px;letter-spacing:.02em}
 .ad-you{color:var(--blush)}
 .ad-off{opacity:.5}
@@ -136,6 +146,7 @@ input:focus{outline:none;border-color:var(--blush)}
       <button class="tab" data-tab="closures">Closed Days</button>
       <button class="tab" data-tab="retention">Retention</button>
       <button class="tab" data-tab="telegram">Telegram</button>
+      <button class="tab" data-tab="gallery">Gallery</button>
       <button class="tab" data-tab="admins">Staff</button>
     </div>
 
@@ -219,6 +230,21 @@ input:focus{outline:none;border-color:var(--blush)}
         <p class="meta" style="margin:12px 0 0">Mondays are already closed every week. These are the extra days on top.</p>
       </div>
       <div id="clList"></div>
+    </section>
+
+    <!-- gallery -->
+    <section id="t-gallery" class="hide">
+      <div class="card pad">
+        <div class="banner sm" style="margin-bottom:16px"><span>Add photos</span></div>
+        <div class="gl-drop" id="glDrop">
+          <div class="gl-n">Drop photos here, or click to choose</div>
+          <p class="meta" style="margin:8px 0 0">They are shrunk to 2000px and saved as JPEG before
+            they leave this page, so a phone photo straight off the camera is fine.</p>
+        </div>
+        <input type="file" id="glFile" accept="image/jpeg,image/png,image/webp" multiple style="display:none">
+        <p class="meta" id="glMsg" style="margin:12px 0 0"></p>
+      </div>
+      <div class="gl" id="glList"></div>
     </section>
 
     <!-- staff -->
@@ -308,7 +334,7 @@ $('logout').onclick = async () => {
 
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
-  ['pending','day','all','retention','closures','telegram','admins'].forEach(k => $('t-' + k).classList.toggle('hide', k !== t.dataset.tab));
+  ['pending','day','all','retention','closures','telegram','gallery','admins'].forEach(k => $('t-' + k).classList.toggle('hide', k !== t.dataset.tab));
   flag($('err'), '');
   if(t.dataset.tab === 'pending')  loadPending();
   if(t.dataset.tab === 'day')      loadDay();
@@ -316,6 +342,7 @@ document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   if(t.dataset.tab === 'closures') loadClosures();
   if(t.dataset.tab === 'retention') loadRetention();
   if(t.dataset.tab === 'telegram')  loadTelegram();
+  if(t.dataset.tab === 'gallery')   loadGallery();
   if(t.dataset.tab === 'admins')    loadAdmins();
 });
 
@@ -618,6 +645,131 @@ $('clList').addEventListener('click', async e => {
 });
 
 /* ------------------------------------------------------------- retention */
+
+/* ---------------------------------------------------------------- gallery */
+
+const GL_MAX = 2000;          // longest edge after shrinking
+const GL_SKIP = 900 * 1024;   // already small enough? send it untouched
+
+/**
+ * Shrink in the browser rather than on upload. The Worker has 10ms of CPU a
+ * request and cannot resize anything; this also means a 6MB phone photo
+ * never crosses the wire.
+ */
+function shrink(file){
+  return new Promise((resolve, reject) => {
+    if(file.size <= GL_SKIP && file.type !== 'image/png')
+      return resolve({blob:file, type:file.type, w:0, h:0});
+
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const scale = Math.min(1, GL_MAX / Math.max(img.width, img.height));
+      const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      // JPEG has no alpha, so anything transparent would come out black.
+      ctx.fillStyle = '#0F0F0F'; ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      c.toBlob(b => b ? resolve({blob:b, type:'image/jpeg', w, h})
+                      : reject(new Error('could not read that image')), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('that file is not an image')); };
+    img.src = url;
+  });
+}
+
+async function uploadOne(file){
+  const {blob, type, w, h} = await shrink(file);
+  const q = new URLSearchParams({alt: file.name.replace(/\.[^.]+$/, '').slice(0, 120)});
+  if(w) { q.set('w', w); q.set('h', h); }
+  const r = await fetch('/api/admin/gallery?' + q.toString(), {
+    method:'POST', credentials:'same-origin',
+    headers:{'Content-Type': type}, body: blob
+  });
+  if(r.status === 401){ showLogin(); throw new Error('signed out'); }
+  const d = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(d.error || ('upload failed (' + r.status + ')'));
+  return d;
+}
+
+async function uploadMany(files){
+  const list = [...files];
+  if(!list.length) return;
+  let done = 0, failed = 0;
+  for(const f of list){
+    $('glMsg').textContent = 'Uploading ' + (done + failed + 1) + ' of ' + list.length + '\u2026';
+    // One at a time, so a slow connection does not open eight sockets and so
+    // the running order comes out the order they were chosen.
+    try { await uploadOne(f); done++; }
+    catch(e){ failed++; flag($('err'), f.name + ': ' + e.message); }
+  }
+  $('glMsg').textContent = done + ' added' + (failed ? ', ' + failed + ' failed' : '') + '.';
+  loadGallery();
+}
+
+async function loadGallery(){
+  $('glList').innerHTML = '<p class="empty">Loading\u2026</p>';
+  try {
+    const r = await api('/api/admin/gallery');
+    if(!r.bucket){ $('glList').innerHTML = '<p class="empty">No media bucket is bound.</p>'; return; }
+    if(!r.photos.length){
+      $('glList').innerHTML = '<p class="empty">No photos yet. The gallery page shows its line art until you add some.</p>';
+      return;
+    }
+    $('glList').innerHTML = r.photos.map((ph, i) =>
+      '<div class="gl-card" data-photo="' + esc(ph.id) + '">' +
+        '<img src="/media/' + esc(ph.key) + '" alt="' + esc(ph.alt || '') + '" loading="lazy">' +
+        '<div class="gl-body">' +
+          '<input type="text" data-cap placeholder="Caption" value="' + esc(ph.caption || '') + '">' +
+          '<input type="text" data-alt placeholder="Describe it (for screen readers)" value="' + esc(ph.alt || '') + '">' +
+          '<div class="gl-acts">' +
+            '<button class="btn sm ghost" data-up ' + (i === 0 ? 'disabled' : '') + '><span>\u2191</span></button>' +
+            '<button class="btn sm ghost" data-down ' + (i === r.photos.length - 1 ? 'disabled' : '') + '><span>\u2193</span></button>' +
+            '<button class="btn sm ghost" data-save><span>Save</span></button>' +
+            '<button class="btn sm ghost" data-del><span>Delete</span></button>' +
+          '</div>' +
+        '</div>' +
+      '</div>').join('');
+  } catch(e){ $('glList').innerHTML = '<p class="empty">' + esc(e.message) + '</p>'; }
+}
+
+$('glDrop').onclick = () => $('glFile').click();
+$('glFile').onchange = e => { uploadMany(e.target.files); e.target.value = ''; };
+['dragenter','dragover'].forEach(k => $('glDrop').addEventListener(k, e => {
+  e.preventDefault(); $('glDrop').classList.add('over'); }));
+['dragleave','drop'].forEach(k => $('glDrop').addEventListener(k, e => {
+  e.preventDefault(); $('glDrop').classList.remove('over'); }));
+$('glDrop').addEventListener('drop', e => uploadMany(e.dataTransfer.files));
+
+$('glList').addEventListener('click', async e => {
+  const card = e.target.closest('[data-photo]'); if(!card) return;
+  const id = card.dataset.photo;
+  const btn = e.target.closest('button'); if(!btn) return;
+  flag($('err'), '');
+  try {
+    if(btn.hasAttribute('data-del')){
+      if(!confirm('Delete this photo? It goes from the site and from storage.')) return;
+      await api('/api/admin/gallery/' + encodeURIComponent(id), {method:'DELETE'});
+    } else if(btn.hasAttribute('data-save')){
+      await api('/api/admin/gallery/' + encodeURIComponent(id), {
+        method:'PATCH', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({
+          caption: card.querySelector('[data-cap]').value,
+          alt: card.querySelector('[data-alt]').value
+        })
+      });
+      $('glMsg').textContent = 'Saved.';
+      return;
+    } else if(btn.hasAttribute('data-up') || btn.hasAttribute('data-down')){
+      await api('/api/admin/gallery/' + encodeURIComponent(id) +
+                (btn.hasAttribute('data-up') ? '/up' : '/down'), {method:'POST'});
+    } else return;
+    loadGallery();
+  } catch(err){ flag($('err'), err.message); }
+});
 
 /* ------------------------------------------------------------------ staff */
 

@@ -7,6 +7,7 @@ import { handleAccount, verifyLink, sweepAccountTokens } from './account.js';
 import { handleTelegramWebhook, notifyAdmins, sweepInvites } from './telegram.js';
 import { handleAdmin } from './admin.js';
 import { purge } from './retention.js';
+import { publicGallery, serveMedia } from './gallery.js';
 
 export { Slot };
 
@@ -294,6 +295,7 @@ export default {
 
     if (p.startsWith('/api/')) {
       try {
+        if (p === '/api/gallery' && request.method === 'GET') return await publicGallery(env);
         if (p.startsWith('/api/admin/')) return await handleAdmin(env, request, url);
         if (p.startsWith('/api/account/') || p === '/api/me' || p.startsWith('/api/me/'))
           return await handleAccount(env, request, url);
@@ -351,6 +353,14 @@ export default {
       // Ask the asset binding for the canonical path: requesting /admin.html
       // would earn a 307 back to /admin and bounce between the two.
       return env.ASSETS.fetch(new Request(new URL('/admin', request.url), request));
+    }
+
+    // Gallery photos, straight out of R2. Above the asset fallthrough so a
+    // key can never collide with a file in public/.
+    if (p.startsWith('/media/')) {
+      const key = decodeURIComponent(p.slice('/media/'.length));
+      if (!key || key.includes('/')) return new Response('not found', { status: 404 });
+      return serveMedia(env, request, key);
     }
 
     return env.ASSETS.fetch(request);

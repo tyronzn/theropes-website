@@ -25,6 +25,7 @@
 import { assess } from './retention.js';
 import { decideBooking, cancelBooking } from './bookingops.js';
 import { createInvite, registerWebhook } from './telegram.js';
+import { listGallery, uploadPhoto, deletePhoto, movePhoto, updatePhoto } from './gallery.js';
 
 const enc = new TextEncoder();
 const COOKIE = 'tr_admin';
@@ -565,6 +566,16 @@ export async function handleAdmin(env, request, url) {
 
   if (p === '/api/admin/admins' && m === 'GET') return listAdmins(env);
   if (p === '/api/admin/admins' && m === 'POST') return inviteAdmin(env, request, url, actor);
+
+  if (p === '/api/admin/gallery' && m === 'GET') return listGallery(env);
+  if (p === '/api/admin/gallery' && m === 'POST') return uploadPhoto(env, request, url, actor);
+
+  const photo = p.match(/^\/api\/admin\/gallery\/([^/]+)$/);
+  if (photo && m === 'DELETE') return deletePhoto(env, photo[1], actor);
+  if (photo && m === 'PATCH') return updatePhoto(env, photo[1], request);
+
+  const shift = p.match(/^\/api\/admin\/gallery\/([^/]+)\/(up|down)$/);
+  if (shift && m === 'POST') return movePhoto(env, shift[1], shift[2]);
 
   const flip = p.match(/^\/api\/admin\/admins\/([^/]+)\/(disable|enable)$/);
   if (flip && m === 'POST') return setAdminDisabled(env, flip[1], flip[2] === 'disable', actor);

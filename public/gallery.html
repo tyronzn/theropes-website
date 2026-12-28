@@ -24,6 +24,9 @@ section{padding:clamp(52px,8vw,96px) 0}
 .tile.tall{aspect-ratio:3/4}
 .tile figcaption{position:absolute;left:14px;bottom:12px;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);font-weight:700}
 .tile svg{width:62%}
+.tile img{width:100%;height:100%;object-fit:cover;display:block}
+.tile.photo{background:var(--ink-3)}
+.tile.photo figcaption{background:linear-gradient(180deg,transparent,rgba(0,0,0,.82));left:0;right:0;bottom:0;padding:26px 14px 11px;color:var(--blush-2)}
 .glow{background:radial-gradient(circle at 50% 54%,rgba(232,200,200,.26),rgba(232,200,200,.05) 38%,#000 72%)}
 .ig{display:grid;grid-template-columns:auto 1fr;gap:clamp(18px,3vw,34px);align-items:center;background:var(--ink-2);border:2px solid var(--blush);border-radius:18px;padding:clamp(24px,4vw,42px)}
 @media(max-width:700px){.ig{grid-template-columns:1fr;text-align:left}}
@@ -97,9 +100,10 @@ footer{padding:clamp(48px,7vw,78px) 0 30px;border-top:1px solid var(--hair)}
     <div class="banner-row"><div class="banner" style="padding:5px 20px"><span style="font-size:clamp(17px,2.4vw,26px)">The Park</span></div></div>
     <p class="lead" style="margin-bottom:28px">Line art and shots from around the compound.</p>
 
-    <!-- Drop real photos in here as <img src="/gallery/xxx.jpg" alt="..."> inside a .tile.
-         A live Instagram feed needs the Instagram Basic Display API — see CLAUDE.md. -->
-    <div class="grid">
+    <!-- Real photos, uploaded in the admin view, replace this grid when there
+         are any. The line art below is the fallback, not a placeholder to be
+         deleted: an empty gallery should still look like the park's. -->
+    <div class="grid" id="shots">
       <figure class="tile tall" style="margin:0">
         <svg viewBox="0 0 400 320" fill="none"><g stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity=".9">
           <circle cx="196" cy="70" r="20"/><path d="M180 58c6-9 22-10 30-3"/>
@@ -173,6 +177,32 @@ footer{padding:clamp(48px,7vw,78px) 0 30px;border-top:1px solid var(--hair)}
     <div class="foot-credit">Website design by the one, the only, the legend <b>Tyron</b></div>
   </div>
 </footer>
+<script>
+/* Swap the line art for real photos when there are any. Done after paint so
+   the page is never blank, and left alone on failure so the fallback shows
+   rather than an error. */
+(async () => {
+  const grid = document.getElementById('shots');
+  if(!grid) return;
+  try {
+    const r = await fetch('/api/gallery');
+    if(!r.ok) return;
+    const {photos} = await r.json();
+    if(!photos || !photos.length) return;
+
+    const esc = v => String(v == null ? '' : v)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+    grid.innerHTML = photos.map((ph, i) =>
+      '<figure class="tile photo' + (i % 5 === 0 ? ' tall' : '') + '" style="margin:0">' +
+        '<img src="/media/' + esc(ph.key) + '" alt="' + esc(ph.alt || ph.caption || 'The Ropes') + '"' +
+        (ph.width && ph.height ? ' width="' + ph.width + '" height="' + ph.height + '"' : '') +
+        ' loading="lazy" decoding="async">' +
+        (ph.caption ? '<figcaption>' + esc(ph.caption) + '</figcaption>' : '') +
+      '</figure>').join('');
+  } catch(_) { /* keep the line art */ }
+})();
+</script>
 <script src="/nav.js"></script>
 </body>
 </html>

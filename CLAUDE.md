@@ -505,6 +505,49 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     hero wordmark sat a screen away. `header.nav--hero:not(.stuck)` now keeps
     the fade-in at those widths.
 
+19. **Gallery photos — admin-managed, in R2.** Built 2026-12-28.
+    `src/gallery.js`, `migration 007_gallery.sql`, bucket
+    **`theropes-gallery`** bound as `MEDIA`. This is the project's first
+    piece of storage outside D1, and the reason is simply that binary files
+    have no business in a SQL database.
+
+    The bytes live in R2; the **running order, caption and alt text live in
+    D1**, so reordering is an `UPDATE` rather than a copy of the bucket.
+    Order is held as an integer and a nudge swaps two rows, so moving one
+    photo does not renumber the list.
+
+    The Worker serves images itself at **`/media/<key>`** rather than
+    exposing the bucket: one domain, one cache policy, no second origin to
+    configure. Keys are random UUIDs and an object is never rewritten under
+    the same key, so they go out `immutable` for a year, with `ETag` and a
+    304 on `If-None-Match`. The route sits **above** the asset fallthrough
+    and refuses any key containing a slash.
+
+    **Uploads stream straight to R2.** `request.body` goes to `put()`
+    without being read into memory or parsed as multipart; metadata rides in
+    the query string. Multipart parsing of a 3MB form would spend the whole
+    10ms CPU budget. The browser shrinks to 2000px and re-encodes to JPEG
+    before sending — the Worker cannot resize anything, and a canvas is the
+    only resizer available without adding a dependency. Files already under
+    900KB are sent untouched. The JPEG canvas is pre-filled with `--ink`,
+    because JPEG has no alpha and a transparent PNG would otherwise come out
+    black.
+
+    Delete removes the row **first** and the object second: a row pointing
+    at nothing renders a broken tile, an orphan object merely costs storage.
+    `uploadPhoto` trusts R2's own `size` over the declared `Content-Length`,
+    which a client can lie about and which is the number that bills.
+
+    **`gallery.html` keeps its line art.** The grid is replaced client-side
+    only when `/api/gallery` returns photos; on an empty gallery or a failed
+    fetch the line art stays. It is the fallback, not a placeholder to be
+    deleted — an empty gallery should still look like the park's. Verified
+    both ways.
+
+    Not done: no thumbnails, so the grid loads full-size images. Cloudflare
+    Images would fix it and costs money; the 2000px cap is the cheap version
+    of the same idea.
+
 ## Conventions
 
 - Plain ES modules, no build step, no framework. Keep it that way unless there's
