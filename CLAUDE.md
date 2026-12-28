@@ -728,6 +728,40 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     `SHORT`/`BLURB` maps. All were updated together; `/legal` still names
     R200/R150 because the guest policy still applies.
 
+26. **Search, social and analytics.** 2026-12-28. `public/sitemap.xml`
+    (nine public pages), `public/robots.txt` (crawlers kept out of `/admin`,
+    `/admin-invite`, `/ticket`, `/account` and `/api/`), and a canonical URL
+    plus Open Graph and Twitter tags on every public page — the canonical
+    matters because each page answers on both `/rates` and `/rates.html`.
+    The social image is the 512px square logo; a 1200×630 card would be
+    better and needs an image making.
+
+    **Cloudflare Web Analytics is already live and is not in the code.** The
+    zone is on Cloudflare with the site on *Automatic setup*, so the edge
+    injects the beacon into every HTML response itself. Adding the snippet
+    to `nav.js` too would count every visit twice.
+
+    A trap worth knowing: the edge **only injects for a request that looks
+    like a browser**. `curl | grep cloudflareinsights` with no `Accept` or
+    `User-Agent` header returns nothing and reads as "not installed" — it
+    is a false negative. Send browser headers, or read the dashboard.
+
+    **Google Analytics is wired but dormant**: `GA4_ID` at the top of
+    `public/nav.js` is empty, so nothing loads. `nav.js` is the right home
+    because the nine public pages and `/account` link it while `/admin`,
+    `/admin-invite` and `/ticket` do not — the file you include is the
+    consent. When armed it refuses to run on a URL carrying `token` or `t`,
+    on `/admin` or `/ticket`, and when the browser sends Do Not Track; ad
+    personalisation and Google signals are off.
+
+    `/legal#data` describes **only what is actually running**. The Google
+    sentence goes in when the tag does, not before — a privacy page that
+    over-discloses is still inaccurate.
+
+    Not done, and needing Tyron's Google account: the Search Console
+    property (DNS TXT verification through Cloudflare is cleanest and needs
+    no code), submitting the sitemap, and the GA4 measurement ID.
+
 ## Conventions
 
 - Plain ES modules, no build step, no framework. Keep it that way unless there's

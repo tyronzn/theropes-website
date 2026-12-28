@@ -33,3 +33,59 @@
     });
   }
 })();
+
+/* =============================================================== analytics
+   Cloudflare Web Analytics is NOT here. The zone is on Cloudflare and the
+   site is set to "Automatic setup", so the edge injects the beacon into
+   every HTML response itself — verified in the served page, and the
+   dashboard was counting before any of this was written. Adding the
+   snippet here as well would count every visit twice. If it is ever
+   switched to manual setup, this is where the beacon goes.
+
+   (Checking that with curl needs browser-ish headers: the edge does not
+   inject for a request that does not look like a browser, which makes a
+   plain `curl | grep` read as a false negative.)
+
+   Google Analytics is loaded from here so there is one file to change
+   rather than ten pages. nav.js is linked by the nine public pages and
+   /account, and NOT by /admin, /admin-invite or /ticket — exactly the set
+   that should be measured, so the file you include is the consent.
+
+   The measurement ID is public by design: it is visible in any page's
+   source. It is not a secret and does not belong in `wrangler secret put`.
+   Leave it empty and nothing loads.
+   ======================================================================= */
+const GA4_ID = '';   // 'G-XXXXXXXXXX' — Google Analytics → Admin → Data streams
+
+(function analytics(){
+  if (!GA4_ID) return;
+
+  // Never measure a page whose URL carries a credential. No page should ever
+  // hold one — sign-in redirects through /account/verify and lands clean, and
+  // /ticket does not load this file — but an analytics tag records the full
+  // URL, so a future mistake must not quietly post a token to a third party.
+  const q = new URLSearchParams(location.search);
+  if (q.has('token') || q.has('t')) return;
+  if (/^\/(admin|ticket)/.test(location.pathname)) return;
+
+  // Respect a browser that asks not to be tracked. Cheap to honour, and the
+  // park has no need to override anybody on it.
+  if (navigator.doNotTrack === '1' || window.doNotTrack === '1') return;
+
+  const g = document.createElement('script');
+  g.async = true;
+  g.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA4_ID;
+  document.head.appendChild(g);
+
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){ dataLayer.push(arguments); }
+  window.gtag = gtag;
+  gtag('js', new Date());
+  // No advertising signals and no ad personalisation: the park measures how
+  // people find it and book, it does not build audiences for ads.
+  gtag('config', GA4_ID, {
+    anonymize_ip: true,
+    allow_google_signals: false,
+    allow_ad_personalization_signals: false,
+  });
+})();
