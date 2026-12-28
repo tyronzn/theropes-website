@@ -1,0 +1,13 @@
+# The Ropes Cable Wake Park
+User-agent: *
+Allow: /
+
+# Nothing here is for a search engine: the admin view, the one-time invite
+# pages, a rider's own ticket, and the API.
+Disallow: /admin
+Disallow: /admin-invite
+Disallow: /ticket
+Disallow: /account
+Disallow: /api/
+
+Sitemap: https://theropes.co.za/sitemap.xml
