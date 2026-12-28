@@ -55,7 +55,7 @@
    source. It is not a secret and does not belong in `wrangler secret put`.
    Leave it empty and nothing loads.
    ======================================================================= */
-const GA4_ID = '';   // 'G-XXXXXXXXXX' — Google Analytics → Admin → Data streams
+const GA4_ID = 'G-Z5C9FS64XF';   // property theropes.co.za, stream "The Ropes website"
 
 (function analytics(){
   if (!GA4_ID) return;
@@ -81,11 +81,22 @@ const GA4_ID = '';   // 'G-XXXXXXXXXX' — Google Analytics → Admin → Data s
   function gtag(){ dataLayer.push(arguments); }
   window.gtag = gtag;
   gtag('js', new Date());
+
   // No advertising signals and no ad personalisation: the park measures how
   // people find it and book, it does not build audiences for ads.
-  gtag('config', GA4_ID, {
-    anonymize_ip: true,
-    allow_google_signals: false,
-    allow_ad_personalization_signals: false,
-  });
+  //
+  // Be clear about what these do and do not achieve. Neither form of this
+  // setting — config option or gtag('set') before config — changed the hit
+  // on the wire: /g/collect still goes out with npa=0, checked on the real
+  // request both ways. They are kept because they state the intent and cost
+  // nothing, but they are NOT what makes the claim on /legal true.
+  //
+  // What makes it true is the property itself: Google signals is off (Admin
+  // → Data collection, verified) and no Google Ads account is linked, so
+  // there is no advertising integration to feed. If either of those is ever
+  // switched on, /legal#data has to change with it.
+  gtag('set', 'allow_google_signals', false);
+  gtag('set', 'allow_ad_personalization_signals', false);
+
+  gtag('config', GA4_ID, { anonymize_ip: true });
 })();

@@ -746,21 +746,31 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     `User-Agent` header returns nothing and reads as "not installed" — it
     is a false negative. Send browser headers, or read the dashboard.
 
-    **Google Analytics is wired but dormant**: `GA4_ID` at the top of
-    `public/nav.js` is empty, so nothing loads. `nav.js` is the right home
+    **Google Analytics is live**: property `theropes.co.za` (`p571873827`,
+    under the *Kiff Analytics* account), stream *The Ropes website*,
+    measurement ID **`G-Z5C9FS64XF`** in `GA4_ID` at the top of
+    `public/nav.js`. Verified on the wire, not in the source: a real
+    `page_view` reached `/g/collect` with a 204, and Realtime showed the
+    visit. `nav.js` is the right home
     because the nine public pages and `/account` link it while `/admin`,
     `/admin-invite` and `/ticket` do not — the file you include is the
     consent. When armed it refuses to run on a URL carrying `token` or `t`,
     on `/admin` or `/ticket`, and when the browser sends Do Not Track; ad
     personalisation and Google signals are off.
 
-    `/legal#data` describes **only what is actually running**. The Google
-    sentence goes in when the tag does, not before — a privacy page that
-    over-discloses is still inaccurate.
+    **The ads flags do not work and the page no longer claims they do.**
+    `allow_ad_personalization_signals: false` was tried both as a `config`
+    option and as `gtag('set', …)` before config; the hit still goes out
+    with **`npa=0`** either way, checked on the real request. The lines are
+    kept for intent but they are not what makes the claim true. What makes
+    it true is the property: **Google signals is off** (Admin → Data
+    collection, verified by eye) and **no Google Ads account is linked**.
+    `/legal#data` says exactly that and no more. Switch either on and that
+    clause has to change with it.
 
-    Not done, and needing Tyron's Google account: the Search Console
-    property (DNS TXT verification through Cloudflare is cleanest and needs
-    no code), submitting the sitemap, and the GA4 measurement ID.
+    Still needing Tyron's Google account: the Search Console property (DNS
+    TXT verification through Cloudflare is cleanest and needs no code) and
+    submitting the sitemap.
 
 ## Conventions
 
