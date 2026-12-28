@@ -193,8 +193,13 @@ export async function verifyLink(env, request, url) {
 
 async function myBookings(env, me) {
   const { results } = await env.DB.prepare(
+    // A non-public rate label (the Home Towers member bands) must never reach
+    // a customer-facing surface. It is swapped for a neutral one here in SQL
+    // rather than in the template, so the label never leaves the database and
+    // a later caller of this query cannot leak it by accident.
     `SELECT b.id,b.status,b.slot_date,b.slot_hour,b.riders,b.boards,b.day_passes,
-            b.amount_cents,b.indemnity_status,b.created_at,r.label AS rate_label
+            b.amount_cents,b.indemnity_status,b.created_at,
+            CASE WHEN r.public = 1 THEN r.label ELSE 'Member session' END AS rate_label
        FROM booking b JOIN rate r ON r.id = b.rate_id
       WHERE lower(b.email) = ?
       ORDER BY b.slot_date DESC, b.slot_hour DESC`).bind(me.email).all();

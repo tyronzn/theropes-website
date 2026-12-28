@@ -28,6 +28,8 @@ logo file. They are exact; don't "improve" them.
 - The wordmark is real vector traced from the owner's Illustrator file, inlined
   as an SVG `<symbol id="wordmark">` in `index.html` and as
   `public/the-ropes-logo.svg`. Never substitute a font for it.
+- The footer's design credit was **removed** 2026-12-28 at Tyron's request.
+  Don't put it back.
 - `public/the-ropes-film.mp4` is the brand film: white line art on black, so it
   is composited with `mix-blend-mode: screen`. Keep that.
 - The nav wordmark is hidden until the page scrolls (`header.nav.stuck`) so it
@@ -40,8 +42,14 @@ logo file. They are exact; don't "improve" them.
   succeed.
 - Public rates: General Public R250, Home Towers Adult Guest R200, Home Towers
   Guest Child R150. Board rental R50, non-rider day pass R50.
-- **Home Towers member rates are deliberately NOT on the public site.** They
-  live in `rate` with `public=0`. Don't surface them.
+- **Home Towers member rates are internal only.** They live in `rate` with
+  `public=0` and must not reach any customer-facing surface — not the rate
+  cards, not a customer's own booking on `/account`, not the rider side of the
+  Telegram bot. Customer-facing queries swap a non-public label for
+  `'Member session'` **in SQL** (`CASE WHEN r.public = 1 THEN r.label ELSE …`),
+  so the internal label never leaves the database and a new caller of that
+  query cannot leak it by accident. Staff queries keep the real label on
+  purpose. Confirmed internal by Tyron 2026-12-28.
 - Home Towers *guest* bookings need 24 hours' notice and approval in the Home
   Towers group → booking lands in `awaiting_approval`, not `confirmed`.
 - Closed Mondays (`CLOSED_WEEKDAY=1`). Slots run 08:00–16:00.
@@ -591,6 +599,25 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
 
     Setup is `docs/going-live.md` §4. The Instagram tab prints the exact
     redirect URI, which must match the Meta app character for character.
+
+21. **The confirmation email no longer promises what did not happen.**
+    Fixed 2026-12-28. It used to say every rider's indemnity was "on their
+    way in separate emails" unconditionally — but DocuSign has no secrets
+    set, so nothing was ever sent. A customer was told to watch for mail that
+    never came, and was then refused at the water by the check-in gate: the
+    worst of both.
+
+    `finalise()` now counts the envelopes that genuinely went out and passes
+    `indemnitySent` to `confirmationHtml`. `waiverLine()` says one of three
+    things — all sent, some sent (naming how many are outstanding), or none,
+    which promises no email at all and links to `/waiver` instead. All three
+    rendered and checked. "Nobody rides without one" stays in every version,
+    because the gate is real whatever the paperwork did.
+
+    `send()`'s boolean is no longer discarded either: the result is logged as
+    `confirmation_sent` or `confirmation_failed` with the recipient and the
+    envelope count. Resend's dashboard used to be the only witness that a
+    confirmation had vanished.
 
 ## Conventions
 

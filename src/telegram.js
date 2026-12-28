@@ -206,8 +206,12 @@ async function myBookings(env, chatId, customerId) {
   if (!c) return say(env, chatId, 'That account no longer exists. Reconnect from theropes.co.za/account.');
 
   const { results } = await env.DB.prepare(
+    // Rider-facing, so a non-public member label is swapped out in SQL. The
+    // staff queries above deliberately keep the real label: staff are who the
+    // internal rate is for.
     `SELECT b.id,b.status,b.slot_date,b.slot_hour,b.riders,b.boards,b.day_passes,
-            b.amount_cents,r.label AS rate_label
+            b.amount_cents,
+            CASE WHEN r.public = 1 THEN r.label ELSE 'Member session' END AS rate_label
        FROM booking b JOIN rate r ON r.id=b.rate_id
       WHERE lower(b.email)=? ORDER BY b.slot_date DESC, b.slot_hour DESC`).bind(c.email).all();
   if (!results.length)

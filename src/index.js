@@ -226,6 +226,10 @@ async function finalise(env, bookingId) {
       .bind(r.checkin_token, now(), r.id).run();
   }
 
+  // Counted, because the confirmation email must not promise an indemnity
+  // that was never sent. Today DocuSign has no secrets, so this stays 0.
+  let indemnitySent = 0;
+
   for (const r of riders) {
     try {
       const envelopeId = await sendIndemnity(env, b, r);
@@ -237,6 +241,7 @@ async function finalise(env, bookingId) {
           .bind(envelopeId, 'sent', now(), bookingId).run();
       }
       await log(env, bookingId, 'indemnity_sent', { rider: r.name, envelopeId });
+      indemnitySent++;
     } catch (e) {
       await log(env, bookingId, 'indemnity_failed', { rider: r.name, message: String(e) });
     }
@@ -246,8 +251,15 @@ async function finalise(env, bookingId) {
     name: r.name, position: r.position,
     url: `${env.PUBLIC_ORIGIN}/ticket?t=${r.checkin_token}`,
   }));
-  await send(env, { to: b.email, subject: `The Ropes — booking ${b.id}`,
-                    html: confirmationHtml({ ...b, status }, tickets, env.PUBLIC_ORIGIN) });
+  // send() reports whether the mail actually left. A confirmation that
+  // vanishes silently is a customer with no reference and no ticket links,
+  // and Resend's dashboard was the only witness — so it is logged here.
+  const delivered = await send(env, {
+    to: b.email, subject: `The Ropes — booking ${b.id}`,
+    html: confirmationHtml({ ...b, status, indemnitySent }, tickets, env.PUBLIC_ORIGIN) });
+
+  await log(env, bookingId, delivered ? 'confirmation_sent' : 'confirmation_failed',
+            { to: b.email, indemnitySent, riders: riders.length });
 }
 
 async function paymentWebhook(env, request) {
