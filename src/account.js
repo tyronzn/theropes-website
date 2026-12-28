@@ -127,7 +127,7 @@ async function requestLink(env, request, url) {
   const sent = await send(env, {
     to: email,
     subject: 'The Ropes — your sign-in link',
-    html: loginLinkHtml(link, LINK_MINUTES),
+    html: loginLinkHtml(link, LINK_MINUTES, env.PUBLIC_ORIGIN),
   });
 
   // A confirmation email that silently vanishes is a nuisance; a sign-in

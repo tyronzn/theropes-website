@@ -245,7 +245,7 @@ async function finalise(env, bookingId) {
     url: `${env.PUBLIC_ORIGIN}/ticket?t=${r.checkin_token}`,
   }));
   await send(env, { to: b.email, subject: `The Ropes — booking ${b.id}`,
-                    html: confirmationHtml({ ...b, status }, tickets) });
+                    html: confirmationHtml({ ...b, status }, tickets, env.PUBLIC_ORIGIN) });
 }
 
 async function paymentWebhook(env, request) {

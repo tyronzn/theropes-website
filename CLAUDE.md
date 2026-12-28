@@ -293,6 +293,15 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     out and deleting an account actually revoke — tested. The five-minute
     cron sweeps lapsed tokens and sessions alongside lapsed holds.
 
+    **The emails carry the wordmark** (added 2026-12-28) as
+    `public/the-ropes-logo-email.png`, not the site's SVG: Gmail, Outlook
+    and most mail clients drop linked SVG entirely, so the SVG simply would
+    not appear. It is drawn on its own `#0F0F0F` ground rather than
+    transparent, because blush on a client's forced white background is
+    close to invisible. `loginLinkHtml` and `confirmationHtml` take the
+    origin as an argument, since an image in an email has no page to be
+    relative to — they do not read `env`.
+
     `src/email.js` `send()` now **returns a boolean** instead of silently
     doing nothing. A confirmation that vanishes is a nuisance; a sign-in link
     that vanishes is a locked door with no error on it, so `/api/account/

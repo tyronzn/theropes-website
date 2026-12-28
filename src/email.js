@@ -24,8 +24,23 @@ export async function send(env, { to, subject, html }) {
   return true;
 }
 
-export const loginLinkHtml = (link, minutes) => `
+/**
+ * The wordmark, as a PNG rather than the site's SVG: Gmail, Outlook and most
+ * mail clients drop inline or linked SVG entirely, so the SVG would simply
+ * not appear. It is drawn on its own ink ground rather than transparent,
+ * because blush on a client's forced white background is close to invisible.
+ *
+ * `origin` is passed in rather than hardcoded so the URL follows
+ * PUBLIC_ORIGIN; an image in an email must be absolute, there being no page
+ * to be relative to.
+ */
+const wordmark = origin => `
+  <img src="${origin}/the-ropes-logo-email.png" alt="The Ropes" width="220"
+       style="display:block;width:220px;max-width:70%;height:auto;border:0;margin:0 0 26px">`;
+
+export const loginLinkHtml = (link, minutes, origin = 'https://theropes.co.za') => `
   <div style="font-family:system-ui,sans-serif;background:#0F0F0F;color:#E8C8C8;padding:32px">
+    ${wordmark(origin)}
     <h1 style="margin:0 0 16px;text-transform:uppercase">Sign in to The Ropes</h1>
     <p style="color:#938689;margin:0 0 24px">Tap the button to see your bookings. The link works
       once and lasts ${minutes} minutes.</p>
@@ -40,8 +55,9 @@ export const loginLinkHtml = (link, minutes) => `
  * One ticket link per rider. Each rider is checked in on their own code, so a
  * booking for four carries four links; they are not interchangeable.
  */
-export const confirmationHtml = (b, tickets = []) => `
+export const confirmationHtml = (b, tickets = [], origin = 'https://theropes.co.za') => `
   <div style="font-family:system-ui,sans-serif;background:#0F0F0F;color:#E8C8C8;padding:32px">
+    ${wordmark(origin)}
     <h1 style="margin:0 0 4px;text-transform:uppercase">You're on the water</h1>
     <p style="font-size:28px;font-weight:800;margin:8px 0 20px">${b.id}</p>
     <p style="color:#938689">${b.riders} rider(s) on ${b.slot_date} at
