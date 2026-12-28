@@ -24,7 +24,7 @@ async function log(env, bookingId, kind, detail) {
 }
 
 /** Approve or decline a Home Towers guest booking that is awaiting approval. */
-export async function decideBooking(env, bookingId, approve, via = 'admin') {
+export async function decideBooking(env, bookingId, approve, via = 'admin', by = null) {
   const b = await env.DB.prepare('SELECT * FROM booking WHERE id=?').bind(bookingId).first();
   if (!b) return { ok: false, code: 404, error: 'not found' };
   if (b.status !== 'awaiting_approval') return { ok: false, code: 409, error: `booking is ${b.status}` };
@@ -32,18 +32,18 @@ export async function decideBooking(env, bookingId, approve, via = 'admin') {
   if (approve) {
     await env.DB.prepare("UPDATE booking SET status='confirmed',updated_at=? WHERE id=?")
       .bind(now(), bookingId).run();
-    await log(env, bookingId, 'approved', { via });
+    await log(env, bookingId, 'approved', by ? { via, by } : { via });
   } else {
     await askSlot(env, slotKey(b.slot_date, b.slot_hour), { action: 'release', bookingId });
     await env.DB.prepare("UPDATE booking SET status='cancelled',updated_at=? WHERE id=?")
       .bind(now(), bookingId).run();
-    await log(env, bookingId, 'declined', { via });
+    await log(env, bookingId, 'declined', by ? { via, by } : { via });
   }
   return { ok: true, id: bookingId, booking: b, status: approve ? 'confirmed' : 'cancelled' };
 }
 
 /** Cancel any live booking and hand the seat back. */
-export async function cancelBooking(env, bookingId, via = 'admin') {
+export async function cancelBooking(env, bookingId, via = 'admin', by = null) {
   const b = await env.DB.prepare('SELECT * FROM booking WHERE id=?').bind(bookingId).first();
   if (!b) return { ok: false, code: 404, error: 'not found' };
   if (['cancelled', 'expired'].includes(b.status))
@@ -52,6 +52,6 @@ export async function cancelBooking(env, bookingId, via = 'admin') {
   await askSlot(env, slotKey(b.slot_date, b.slot_hour), { action: 'release', bookingId });
   await env.DB.prepare("UPDATE booking SET status='cancelled',updated_at=? WHERE id=?")
     .bind(now(), bookingId).run();
-  await log(env, bookingId, 'cancelled', { via });
+  await log(env, bookingId, 'cancelled', by ? { via, by } : { via });
   return { ok: true, id: bookingId, booking: b, status: 'cancelled' };
 }

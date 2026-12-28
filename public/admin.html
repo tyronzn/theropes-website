@@ -199,17 +199,17 @@ input:focus{outline:none;border-color:var(--blush)}
     <section id="t-telegram" class="hide">
       <div class="card">
         <div class="lbl">Step one — point Telegram at the site</div>
-        <p class="empty" style="margin:8px 0 0">Run this once, and again if the bot token ever changes.
-          It registers https://theropes.co.za/api/webhooks/telegram with Telegram.</p>
+        <div id="tgHook"><p class="empty" style="margin:8px 0 0">Checking with Telegram…</p></div>
         <p style="margin-top:14px"><button class="btn sm" id="tgSetup"><span>Register the webhook</span></button></p>
         <p class="empty" id="tgSetupMsg" style="margin-top:10px"></p>
       </div>
 
       <div class="card" style="margin-top:18px">
         <div class="lbl">Step two — connect a staff chat</div>
-        <p class="empty" style="margin:8px 0 0">Opens a one-time link. Whoever presses Start in Telegram
-          gets staff commands, so send it to the person, not to a group you do not control.
-          It lasts 15 minutes and works once.</p>
+        <p class="empty" style="margin:8px 0 0">Opens a one-time link bound to <b>you</b> — whatever
+          that chat then does is logged under your name. Sign in as the person first to make
+          one for them. Whoever presses Start in Telegram gets staff commands, so send it to
+          the person, not to a group you do not control. It lasts 15 minutes and works once.</p>
         <p style="margin-top:14px"><button class="btn sm" id="tgLink"><span>Make a staff link</span></button></p>
         <p class="empty" id="tgLinkMsg" style="margin-top:10px"></p>
       </div>
@@ -942,19 +942,74 @@ $('adList').addEventListener('click', async e => {
 
 /* --------------------------------------------------------------- telegram */
 
+async function loadHook(){
+  const box = $('tgHook');
+  box.innerHTML = '<p class="empty" style="margin:8px 0 0">Checking with Telegram\u2026</p>';
+  let r;
+  try { r = await api('/api/admin/telegram/setup'); }
+  catch(e){
+    box.innerHTML = '<p class="empty" style="margin:8px 0 0">Could not ask Telegram \u2014 ' +
+      esc(e.message) + '</p>';
+    $('tgSetup').querySelector('span').textContent = 'Register the webhook';
+    return;
+  }
+
+  let html = '';
+  if(!r.registered){
+    html = '<p class="empty" style="margin:8px 0 0">Not registered yet. This tells Telegram to deliver ' +
+      'to <b>' + esc(r.want) + '</b>.</p>';
+    $('tgSetup').querySelector('span').textContent = 'Register the webhook';
+  } else if(!r.matches){
+    html = '<p style="margin:8px 0 0"><span class="tag solid">Pointing somewhere else</span></p>' +
+      '<p class="empty" style="margin-top:10px">Telegram is delivering to <b>' + esc(r.url) +
+      '</b>, not <b>' + esc(r.want) + '</b>. Register it again to correct that.</p>';
+    $('tgSetup').querySelector('span').textContent = 'Re-register the webhook';
+  } else {
+    html = '<p style="margin:8px 0 0"><span class="tag">Done</span></p>' +
+      '<p class="empty" style="margin-top:10px">' +
+      (r.bot ? '@' + esc(r.bot) + ' delivers' : 'Telegram delivers') +
+      ' to <b>' + esc(r.url) + '</b>. Nothing to do here unless the bot token changes.</p>';
+    $('tgSetup').querySelector('span').textContent = 'Register it again';
+  }
+
+  if(r.lastError){
+    html += '<p class="empty" style="margin-top:10px"><b>Telegram\u2019s last delivery failed:</b> ' +
+      esc(r.lastError) + (r.lastErrorAt ? ' (' + esc(r.lastErrorAt.slice(0,16).replace('T',' ')) + ')' : '') +
+      '</p>';
+  }
+  if(r.pending){
+    html += '<p class="empty" style="margin-top:10px">' + r.pending +
+      ' update' + (r.pending === 1 ? '' : 's') + ' waiting to be delivered.</p>';
+  }
+  box.innerHTML = html;
+}
+
 async function loadTelegram(){
+  loadHook();
   $('tgList').innerHTML = '<p class="empty">Loading\u2026</p>';
   try {
     const r = await api('/api/admin/telegram/chats');
     if(!r.chats.length){ $('tgList').innerHTML = '<p class="empty">No chats connected yet.</p>'; return; }
-    $('tgList').innerHTML = r.chats.map(c =>
-      '<div class="row" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--hair)">' +
-        '<div><b>' + esc(c.role === 'admin' ? 'Staff' : (c.email || 'rider')) + '</b>' +
+    $('tgList').innerHTML = r.chats.map(c => {
+      const staff = c.role === 'admin';
+      const who = staff
+        ? (c.admin_name || c.admin_username || 'Staff')
+        : (c.email || 'rider');
+      const note = staff && !c.admin_id
+        ? '<div class="empty">Bound before staff chats carried a name \u2014 reconnect it to name them in the log.</div>'
+        : (staff && c.admin_disabled
+            ? '<div class="empty"><b>Switched off</b> \u2014 this chat can no longer run the day.</div>'
+            : '');
+      return '<div class="row" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--hair)">' +
+        '<div><b>' + esc(who) + '</b>' +
+          (staff ? ' <span class="tag">Staff</span>' : '') +
           (c.username ? ' <span class="empty">@' + esc(c.username) + '</span>' : '') +
           '<div class="empty">chat ' + esc(c.chat_id) + (c.last_seen_at ? ' \u00b7 last used ' + esc(c.last_seen_at.slice(0,10)) : '') + '</div>' +
+          note +
         '</div>' +
         '<button class="btn sm ghost" data-unlink="' + esc(c.chat_id) + '"><span>Disconnect</span></button>' +
-      '</div>').join('');
+      '</div>';
+    }).join('');
     document.querySelectorAll('[data-unlink]').forEach(b => b.onclick = async () => {
       b.disabled = true;
       try { await api('/api/admin/telegram/chats?chat=' + encodeURIComponent(b.dataset.unlink), {method:'DELETE'}); }
@@ -969,6 +1024,7 @@ $('tgSetup').onclick = async () => {
   try {
     const r = await api('/api/admin/telegram/setup', {method:'POST'});
     msg.textContent = 'Done \u2014 @' + (r.bot || 'the bot') + ' now delivers to ' + r.url;
+    loadHook();
   } catch(e){ msg.textContent = e.message; }
   finally { btn.disabled = false; }
 };
@@ -978,7 +1034,8 @@ $('tgLink').onclick = async () => {
   btn.disabled = true; msg.textContent = 'Making a link\u2026';
   try {
     const r = await api('/api/admin/telegram/link', {method:'POST'});
-    msg.innerHTML = 'Open within ' + r.minutes + ' minutes, once: <b>' + esc(r.url) + '</b>';
+    msg.innerHTML = 'Binds the chat to <b>' + esc(r.who || 'you') + '</b>. Open within ' +
+      r.minutes + ' minutes, once: <b>' + esc(r.url) + '</b>';
     window.open(r.url, '_blank', 'noopener');
   } catch(e){ msg.textContent = e.message; }
   finally { btn.disabled = false; }

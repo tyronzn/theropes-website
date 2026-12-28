@@ -80,15 +80,17 @@ async function botUsername(env) {
 /* ------------------------------------------------------------- invites */
 
 /** A one-time deep link that binds whichever chat follows it. */
-export async function createInvite(env, role, customerId = null) {
+export async function createInvite(env, role, customerId = null, adminId = null) {
   if (!env.TELEGRAM_BOT_TOKEN) return { error: 'the bot is not set up yet' };
   const user = await botUsername(env);
   if (!user) return { error: 'the bot token was rejected by Telegram' };
 
   const token = b64url(crypto.getRandomValues(new Uint8Array(24)));   // 32 chars, fits ?start=
   await env.DB.prepare(
-    'INSERT INTO telegram_invite (token_hash,role,customer_id,expires_at,used_at,created_at) VALUES (?,?,?,?,NULL,?)')
-    .bind(await sha256hex(token), role, customerId, plus(INVITE_MINUTES * 60_000), now()).run();
+    `INSERT INTO telegram_invite (token_hash,role,customer_id,admin_id,expires_at,used_at,created_at)
+     VALUES (?,?,?,?,?,NULL,?)`)
+    .bind(await sha256hex(token), role, customerId, role === 'admin' ? adminId : null,
+          plus(INVITE_MINUTES * 60_000), now()).run();
 
   return { url: `https://t.me/${user}?start=${token}`, minutes: INVITE_MINUTES };
 }
@@ -96,7 +98,7 @@ export async function createInvite(env, role, customerId = null) {
 async function redeem(env, chatId, username, token) {
   const hash = await sha256hex(token);
   const inv = await env.DB.prepare(
-    'SELECT token_hash,role,customer_id,expires_at,used_at FROM telegram_invite WHERE token_hash=?')
+    'SELECT token_hash,role,customer_id,admin_id,expires_at,used_at FROM telegram_invite WHERE token_hash=?')
     .bind(hash).first();
   if (!inv || inv.used_at || inv.expires_at <= now()) return null;
 
@@ -109,20 +111,22 @@ async function redeem(env, chatId, username, token) {
   // account, and an account is never given up by being made staff: the owner
   // runs the park and rides it from the same chat.
   await env.DB.prepare(
-    `INSERT INTO telegram_link (chat_id,role,customer_id,username,created_at,last_seen_at)
-     VALUES (?,?,?,?,?,?)
+    `INSERT INTO telegram_link (chat_id,role,customer_id,admin_id,username,created_at,last_seen_at)
+     VALUES (?,?,?,?,?,?,?)
      ON CONFLICT(chat_id) DO UPDATE SET
        role        = CASE WHEN excluded.role = 'admin' THEN 'admin' ELSE telegram_link.role END,
        customer_id = COALESCE(excluded.customer_id, telegram_link.customer_id),
+       admin_id    = COALESCE(excluded.admin_id, telegram_link.admin_id),
        username    = excluded.username,
        last_seen_at= excluded.last_seen_at`)
-    .bind(String(chatId), inv.role, inv.customer_id, username || null, now(), now()).run();
+    .bind(String(chatId), inv.role, inv.customer_id, inv.admin_id, username || null, now(), now()).run();
 
-  const link = await env.DB.prepare('SELECT role,customer_id FROM telegram_link WHERE chat_id=?')
+  const link = await env.DB.prepare('SELECT role,customer_id,admin_id FROM telegram_link WHERE chat_id=?')
     .bind(String(chatId)).first();
 
   await log(env, null, 'telegram_linked',
-    { granted: inv.role, chat: String(chatId), role: link?.role, account: !!link?.customer_id });
+    { granted: inv.role, chat: String(chatId), role: link?.role, account: !!link?.customer_id,
+      admin: link?.admin_id || null });
   return { ...inv, link: link || { role: inv.role, customer_id: inv.customer_id } };
 }
 
@@ -344,8 +348,21 @@ async function dispatch(env, msg) {
 
   const [rawCmd, ...args] = text.split(/\s+/);
   const cmd = rawCmd.split('@')[0].toLowerCase();
-  const link = await env.DB.prepare('SELECT role,customer_id FROM telegram_link WHERE chat_id=?')
+  const link = await env.DB.prepare(
+    `SELECT l.role, l.customer_id, l.admin_id, a.username AS admin_username,
+            a.display_name AS admin_name, a.disabled AS admin_disabled
+       FROM telegram_link l LEFT JOIN admin a ON a.id = l.admin_id
+      WHERE l.chat_id = ?`)
     .bind(String(chatId)).first();
+
+  // A chat bound to someone who has since been disabled is no longer staff.
+  // Disabling a person has to mean it everywhere, not only on the web.
+  if (link && link.role === 'admin' && link.admin_disabled) {
+    return say(env, chatId, 'This staff chat has been switched off. Ask Tyron for a new link.');
+  }
+
+  // Who the log should name for anything this chat does.
+  const by = link?.admin_username || msg.from?.username || `chat ${chatId}`;
 
   if (cmd === '/start') {
     // A scanned ticket. Staff only: the token on a ticket reads that ticket,
@@ -356,7 +373,7 @@ async function dispatch(env, msg) {
           'That is a rider ticket. Only staff can check riders in \u2014 ask at the container.');
       }
       const token = args[0].slice(4);
-      const res = await checkIn(env, token, msg.from?.username || String(chatId));
+      const res = await checkIn(env, token, by);
       return say(env, chatId, checkinReply(res));
     }
     if (args[0]) {
@@ -417,7 +434,7 @@ async function dispatch(env, msg) {
 
   if (cmd === '/approve' || cmd === '/decline') {
     if (!args[0]) return say(env, chatId, `Which one? ${cmd} TR-12345`);
-    const r = await decideBooking(env, args[0].toUpperCase(), cmd === '/approve');
+    const r = await decideBooking(env, args[0].toUpperCase(), cmd === '/approve', 'telegram', by);
     if (!r.ok) return say(env, chatId, `${args[0].toUpperCase()}: ${r.error}`);
     await tellRider(env, r.booking, cmd === '/approve'
       ? `Good news — ${r.id} is approved.\n\n${slotOf(r.booking)}\n\nSee you on the water.`
@@ -429,7 +446,7 @@ async function dispatch(env, msg) {
 
   if (cmd === '/cancel') {
     if (!args[0]) return say(env, chatId, 'Which one? /cancel TR-12345');
-    const r = await cancelBooking(env, args[0].toUpperCase());
+    const r = await cancelBooking(env, args[0].toUpperCase(), 'telegram', by);
     if (!r.ok) return say(env, chatId, `${args[0].toUpperCase()}: ${r.error}`);
     await tellRider(env, r.booking,
       `${r.id} has been cancelled.\n\n${slotOf(r.booking)}\n\n` +
@@ -450,7 +467,7 @@ async function dispatch(env, msg) {
     const r = await env.DB.prepare(
       'SELECT checkin_token FROM rider WHERE booking_id=? AND position=?').bind(ref, pos).first();
     if (!r?.checkin_token) return say(env, chatId, `No rider ${pos} on ${ref}.`);
-    const res = await checkIn(env, r.checkin_token, msg.from?.username || String(chatId));
+    const res = await checkIn(env, r.checkin_token, by);
     return say(env, chatId, checkinReply(res));
   }
 
@@ -518,6 +535,35 @@ export async function registerWebhook(env) {
   if (!r.ok) return { ok: false, error: r.description || 'Telegram refused the webhook' };
   const me = await tg(env, 'getMe', {});
   return { ok: true, url, bot: me?.result?.username || null };
+}
+
+/**
+ * What Telegram itself believes, so the admin view can stop presenting a job
+ * that is already done as an outstanding step. `last_error_message` is the
+ * valuable part: a webhook can be registered and still be failing every
+ * delivery, and nothing else in this project would ever say so.
+ */
+export async function webhookStatus(env) {
+  if (!env.TELEGRAM_BOT_TOKEN) return { ok: false, error: 'TELEGRAM_BOT_TOKEN is not set' };
+  const want = `${env.PUBLIC_ORIGIN}/api/webhooks/telegram`;
+  const r = await tg(env, 'getWebhookInfo', {});
+  if (!r.ok) return { ok: false, error: r.description || 'Telegram would not answer' };
+
+  const info = r.result || {};
+  const me = await tg(env, 'getMe', {});
+  return {
+    ok: true,
+    registered: !!info.url,
+    matches: info.url === want,
+    url: info.url || null,
+    want,
+    bot: me?.result?.username || null,
+    pending: info.pending_update_count || 0,
+    lastError: info.last_error_message || null,
+    lastErrorAt: info.last_error_date
+      ? new Date(info.last_error_date * 1000).toISOString()
+      : null,
+  };
 }
 
 /** Housekeeping, on the five-minute cron. */

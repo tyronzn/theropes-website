@@ -620,6 +620,48 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     envelope count. Resend's dashboard used to be the only witness that a
     confirmation had vanished.
 
+22. **The Telegram tab tells the truth now** (2026-12-28). "Step one —
+    register the webhook" was static markup with a button under it, shown
+    identically whether or not it had ever been run, so it read as a job
+    permanently outstanding. It only ever needed doing once.
+
+    `webhookStatus()` asks Telegram `getWebhookInfo` and the tab reports what
+    came back: already pointing here (button becomes *Register it again*),
+    pointing somewhere else, or not set. The valuable part is
+    `last_error_message` — a webhook can be registered and still be failing
+    every delivery, and nothing else in this project would ever have said so.
+    `pending_update_count` shows a backlog for the same reason.
+
+23. **A staff Telegram chat is now a named person.** `migration
+    009_telegram_admin.sql` adds `admin_id` to `telegram_invite` and
+    `telegram_link`. Before this the log could say a booking was approved
+    `{"via":"telegram"}` and never by whom — exactly the gap item 17 closed
+    for the web, still open on the bot.
+
+    **No phone number or email was added, deliberately.** The staff deep link
+    is minted from the admin view by someone already signed in as a named
+    admin, so the identity is known at the moment the token is created:
+    `createInvite(env, 'admin', null, actor.id)` records it, and `redeem`
+    carries it onto the link. A second, unverified copy of the person's
+    contact details would prove nothing the invite does not already prove.
+
+    Staff actions log `{via:'telegram', by:'justin'}` — the same `by` key the
+    web side uses, so one event log reads the same whichever front end acted.
+    `by` names the **admin**, not the Telegram handle.
+
+    **Disabling someone now reaches the bot.** The webhook joins `admin` on
+    every update and refuses a chat whose admin row is disabled, so revoking
+    a person is not a web-only gesture. Tested: a disabled chat's `/approve`
+    left the booking in `awaiting_approval`; the same command from the named
+    chat confirmed it and logged `by: justin`.
+
+    Chats bound before this migration still work and fall back to the
+    Telegram handle — tested. The tab marks them and says to reconnect.
+
+    `ALTER TABLE ADD COLUMN` has no `IF NOT EXISTS` in SQLite, so re-running
+    009 fails with `duplicate column name: admin_id`. That error means it is
+    already applied.
+
 ## Conventions
 
 - Plain ES modules, no build step, no framework. Keep it that way unless there's

@@ -24,7 +24,7 @@
 
 import { assess } from './retention.js';
 import { decideBooking, cancelBooking } from './bookingops.js';
-import { createInvite, registerWebhook } from './telegram.js';
+import { createInvite, registerWebhook, webhookStatus } from './telegram.js';
 import { listGallery, uploadPhoto, deletePhoto, movePhoto, updatePhoto } from './gallery.js';
 import { connectUrl as igConnect, callback as igCallback, status as igStatus,
          disconnect as igDisconnect, refreshToken as igRefreshToken,
@@ -613,13 +613,21 @@ export async function handleAdmin(env, request, url) {
   if (p === '/api/admin/closures' && m === 'DELETE') return openDay(env, url, actor);
 
   if (p === '/api/admin/telegram/link' && m === 'POST') {
-    const r = await createInvite(env, 'admin');
-    return r.error ? json({ error: r.error }, 503) : json(r);
+    // Bound to whoever is signed in and pressing the button. That is the whole
+    // identity: the chat inherits a named admin without anyone typing a phone
+    // number or an email into a chat.
+    const r = await createInvite(env, 'admin', null, actor.id);
+    if (!r.error) await log(env, null, 'telegram_invited', { for: actor.username }, actor);
+    return r.error ? json({ error: r.error }, 503) : json({ ...r, who: actor.name || actor.username });
   }
   if (p === '/api/admin/telegram/chats' && m === 'GET') {
     const { results } = await env.DB.prepare(
-      `SELECT l.chat_id,l.role,l.username,l.created_at,l.last_seen_at,c.email
-         FROM telegram_link l LEFT JOIN customer c ON c.id = l.customer_id
+      `SELECT l.chat_id, l.role, l.username, l.created_at, l.last_seen_at, c.email,
+              l.admin_id, a.username AS admin_username, a.display_name AS admin_name,
+              a.disabled AS admin_disabled
+         FROM telegram_link l
+         LEFT JOIN customer c ON c.id = l.customer_id
+         LEFT JOIN admin a    ON a.id = l.admin_id
         ORDER BY l.role, l.created_at`).all();
     return json({ chats: results });
   }
@@ -630,6 +638,11 @@ export async function handleAdmin(env, request, url) {
     await log(env, null, 'telegram_unlinked', { chat: id }, actor);
     return json({ ok: true });
   }
+  if (p === '/api/admin/telegram/setup' && m === 'GET') {
+    const r = await webhookStatus(env);
+    return r.ok ? json(r) : json({ error: r.error }, 503);
+  }
+
   if (p === '/api/admin/telegram/setup' && m === 'POST') {
     const r = await registerWebhook(env);
     return r.ok ? json(r) : json({ error: r.error }, 503);
