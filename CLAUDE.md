@@ -326,9 +326,10 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     `customer_session.customer_id` has a foreign key onto `customer(id)`, so
     rows must be deleted sessions-first; `deleteAccount` does.
 
-    Two limits worth knowing. A customer's own booking shows its rate label,
-    which for a member is a non-public label — their own receipt, not the
-    public rate card, so it stays. And the nav collapse breakpoint moved
+    Two things worth knowing. A customer's own booking shows `'Member
+    session'` in place of a non-public rate label (see Business rules), but
+    still shows the **amount** they paid — their own receipt, not a price
+    list; confirmed by Tyron 2026-12-28. And the nav collapse breakpoint moved
     **980px → 1100px** in both `brand.css` and `nav.js`: a ninth item made
     the bar wrap between those widths. Change the two together.
 
