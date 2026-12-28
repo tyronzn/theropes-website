@@ -404,9 +404,14 @@ async function dispatch(env, msg) {
           .bind(link.customer_id).first())?.email || 'an account that no longer exists'
       : null;
     if (link.role === 'admin') {
-      return say(env, chatId, who
-        ? `This chat is bound as staff, and to ${who}.`
-        : 'This chat is bound as staff.');
+      // Name the admin. This is how someone checks a reconnect worked without
+      // anyone having to go and read the database for them.
+      const named = link.admin_name || link.admin_username;
+      const staff = named
+        ? `This chat is bound as staff, as ${named}. What it does is logged under that name.`
+        : 'This chat is bound as staff, but not to a named person yet — actions are logged ' +
+          'against your Telegram handle. Make a fresh staff link on theropes.co.za/admin to fix that.';
+      return say(env, chatId, who ? `${staff}\n\nIt is also bound to ${who}.` : staff);
     }
     return say(env, chatId, `This chat is bound to ${who}.`);
   }
