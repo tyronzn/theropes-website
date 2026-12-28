@@ -99,7 +99,12 @@ header.nav--hero.stuck .nav-logo{opacity:1;transform:none;pointer-events:auto}
   .nav-links{display:none}
   .nav-burger{display:block}
   .nav-in>.btn{display:none}
+  /* With the links collapsed into the burger there is nothing else in the
+     bar, so the wordmark carries it — except on the landing page before it
+     sticks, where the hero wordmark is right below and the two would double
+     up. That one case keeps the fade-in. */
   .nav-logo{opacity:1!important;transform:none!important;pointer-events:auto!important}
+  header.nav--hero:not(.stuck) .nav-logo{opacity:0!important;transform:translateY(-6px)!important;pointer-events:none!important}
 }
 
 /* ============================================================ LAYOUT */

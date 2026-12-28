@@ -49,6 +49,13 @@ header.bar{border-bottom:1px solid var(--hair);background:var(--ink-2);position:
 header.bar .inner{display:flex;align-items:center;gap:20px;padding:14px 0}
 header.bar .logo{height:30px;opacity:.9}
 header.bar .sp{flex:1}
+.who{font:600 13px/1 Archivo,sans-serif;color:var(--mute);margin-right:14px;letter-spacing:.02em}
+.ad-you{color:var(--blush)}
+.ad-off{opacity:.5}
+.ad-pill{display:inline-block;font:700 10px/1 Archivo,sans-serif;letter-spacing:.14em;text-transform:uppercase;
+  border:1px solid var(--hair);border-radius:999px;padding:4px 9px;color:var(--mute);margin-left:8px}
+.ad-link{word-break:break-all;background:var(--ink-3);border:1px solid var(--hair);border-radius:var(--r-sm);
+  padding:12px 13px;font:500 13px/1.5 Archivo,sans-serif;color:var(--blush);margin-top:10px}
 .tabs{display:flex;gap:8px;border-bottom:1px solid var(--hair);margin:26px 0 24px;flex-wrap:wrap}
 .tab{background:none;border:none;border-bottom:2px solid transparent;padding:9px 2px;margin-right:18px;cursor:pointer;font-family:var(--f-cond);font-weight:800;text-transform:uppercase;font-size:18px;color:var(--mute);letter-spacing:.02em}
 .tab.on{color:var(--blush);border-bottom-color:var(--blush)}
@@ -101,7 +108,9 @@ input:focus{outline:none;border-color:var(--blush)}
     <div class="card pad">
       <div class="banner" style="margin-bottom:20px"><span>Admin</span></div>
       <div class="flag" id="loginErr"></div>
-      <div class="lbl">Password</div>
+      <div class="lbl">Who are you</div>
+      <input type="text" id="user" autocomplete="username" placeholder="tyron" autocapitalize="off" spellcheck="false">
+      <div class="lbl" style="margin-top:14px">Password</div>
       <input type="password" id="pw" autocomplete="current-password" placeholder="••••••••">
       <div style="margin-top:18px"><button class="btn" id="signin"><span>Sign in →</span></button></div>
     </div>
@@ -114,6 +123,7 @@ input:focus{outline:none;border-color:var(--blush)}
     <div class="wrap inner">
       <img class="logo" src="/the-ropes-logo.svg" alt="The Ropes">
       <div class="sp"></div>
+      <span class="who" id="who"></span>
       <button class="btn ghost sm" id="logout"><span>Sign out</span></button>
     </div>
   </header>
@@ -126,6 +136,7 @@ input:focus{outline:none;border-color:var(--blush)}
       <button class="tab" data-tab="closures">Closed Days</button>
       <button class="tab" data-tab="retention">Retention</button>
       <button class="tab" data-tab="telegram">Telegram</button>
+      <button class="tab" data-tab="admins">Staff</button>
     </div>
 
     <div class="flag" id="err"></div>
@@ -209,6 +220,24 @@ input:focus{outline:none;border-color:var(--blush)}
       </div>
       <div id="clList"></div>
     </section>
+
+    <!-- staff -->
+    <section id="t-admins" class="hide">
+      <div class="card pad">
+        <div class="banner sm" style="margin-bottom:16px"><span>Invite someone</span></div>
+        <div class="row" style="align-items:flex-end">
+          <div style="min-width:160px"><div class="lbl">Username</div>
+            <input type="text" id="adUser" placeholder="justin" autocapitalize="off" spellcheck="false"></div>
+          <div style="flex:1;min-width:180px"><div class="lbl">Their name</div>
+            <input type="text" id="adName" placeholder="Justin"></div>
+          <button class="btn sm" id="adAdd"><span>Make a link</span></button>
+        </div>
+        <p class="meta" style="margin:12px 0 0">They set their own password through the link, so you
+          never handle it. The link works once and lasts 48 hours.</p>
+        <div id="adLink"></div>
+      </div>
+      <div id="adList"></div>
+    </section>
   </div>
   <div style="height:60px"></div>
 </div>
@@ -238,7 +267,11 @@ async function api(path, opts){
 /* ------------------------------------------------------------------ login */
 
 function showLogin(){ $('app').classList.add('hide'); $('login').classList.remove('hide'); }
-function showApp(){ $('login').classList.add('hide'); $('app').classList.remove('hide'); loadPending(); }
+function showApp(who){
+  $('login').classList.add('hide'); $('app').classList.remove('hide');
+  if(who && who.username) $('who').textContent = who.name || who.username;
+  loadPending();
+}
 
 async function signin(){
   flag($('loginErr'), '');
@@ -247,17 +280,17 @@ async function signin(){
     const r = await fetch('/api/admin/login', {
       method:'POST', credentials:'same-origin',
       headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({password: $('pw').value})
+      body: JSON.stringify({username: $('user').value, password: $('pw').value})
     });
     const d = await r.json().catch(() => ({}));
     if(!r.ok){
       flag($('loginErr'), r.status === 429
         ? 'Too many attempts. Wait a quarter of an hour and try again.'
-        : 'That password is not right.');
+        : (d.error || 'That username and password do not match.'));
       return;
     }
     $('pw').value = '';
-    showApp();
+    showApp(d);
   } catch(e){
     flag($('loginErr'), 'Could not reach the server.');
   } finally {
@@ -275,7 +308,7 @@ $('logout').onclick = async () => {
 
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
-  ['pending','day','all','retention','closures','telegram'].forEach(k => $('t-' + k).classList.toggle('hide', k !== t.dataset.tab));
+  ['pending','day','all','retention','closures','telegram','admins'].forEach(k => $('t-' + k).classList.toggle('hide', k !== t.dataset.tab));
   flag($('err'), '');
   if(t.dataset.tab === 'pending')  loadPending();
   if(t.dataset.tab === 'day')      loadDay();
@@ -283,6 +316,7 @@ document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   if(t.dataset.tab === 'closures') loadClosures();
   if(t.dataset.tab === 'retention') loadRetention();
   if(t.dataset.tab === 'telegram')  loadTelegram();
+  if(t.dataset.tab === 'admins')    loadAdmins();
 });
 
 /* --------------------------------------------------------------- approvals */
@@ -584,6 +618,93 @@ $('clList').addEventListener('click', async e => {
 });
 
 /* ------------------------------------------------------------- retention */
+
+/* ------------------------------------------------------------------ staff */
+
+let AD_ME = null;
+
+async function loadAdmins(){
+  $('adList').innerHTML = '<p class="empty">Loading\u2026</p>';
+  try {
+    const r = await api('/api/admin/admins');
+    const me = await api('/api/admin/session');
+    AD_ME = me.username;
+    $('adList').innerHTML = r.admins.map(a => {
+      const you = a.username === AD_ME;
+      const owner = a.id === r.owner;
+      let state = '';
+      if(owner)             state = '<span class="ad-pill">break-glass</span>';
+      else if(a.disabled)   state = '<span class="ad-pill">switched off</span>';
+      else if(!a.claimed)   state = '<span class="ad-pill">' +
+        (a.invite_expires ? 'invite open' : 'invite lapsed') + '</span>';
+      const last = a.last_login_at
+        ? 'last in ' + esc(a.last_login_at.slice(0,10))
+        : 'never signed in';
+      return '<div class="row' + (a.disabled ? ' ad-off' : '') +
+        '" data-admin="' + esc(a.id) + '" style="justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--hair)">' +
+        '<div><b' + (you ? ' class="ad-you"' : '') + '>' + esc(a.display_name) + '</b>' +
+          (you ? ' <span class="empty">(you)</span>' : '') + state +
+          '<div class="empty">' + esc(a.username) + ' \u00b7 ' + last +
+            (a.sessions ? ' \u00b7 ' + a.sessions + ' signed in now' : '') + '</div>' +
+        '</div>' +
+        (owner ? '' :
+          '<div class="row" style="gap:8px">' +
+            (a.claimed
+              ? '<button class="btn sm ghost" data-flip="' + (a.disabled ? 'enable' : 'disable') + '"><span>' +
+                (a.disabled ? 'Switch on' : 'Switch off') + '</span></button>'
+              : '<button class="btn sm ghost" data-renew="1"><span>New link</span></button>') +
+            (you ? '' : '<button class="btn sm ghost" data-drop="1"><span>Remove</span></button>') +
+          '</div>') +
+      '</div>';
+    }).join('');
+  } catch(e){ $('adList').innerHTML = '<p class="empty">' + esc(e.message) + '</p>'; }
+}
+
+function showInvite(r){
+  $('adLink').innerHTML =
+    '<p class="meta" style="margin:16px 0 0">Send this to <b>' + esc(r.name) +
+    '</b>. It works once and lapses in ' + r.hours + ' hours.</p>' +
+    '<div class="ad-link">' + esc(r.url) + '</div>';
+}
+
+$('adAdd').onclick = async () => {
+  const btn = $('adAdd');
+  btn.disabled = true; flag($('err'), '');
+  try {
+    const r = await api('/api/admin/admins', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({username: $('adUser').value, name: $('adName').value})
+    });
+    $('adUser').value = ''; $('adName').value = '';
+    showInvite(r); loadAdmins();
+  } catch(e){ flag($('err'), e.message); }
+  finally { btn.disabled = false; }
+};
+
+$('adList').addEventListener('click', async e => {
+  const row = e.target.closest('[data-admin]'); if(!row) return;
+  const id = row.dataset.admin;
+  const flip = e.target.closest('[data-flip]');
+  const drop = e.target.closest('[data-drop]');
+  const renew = e.target.closest('[data-renew]');
+  const name = row.querySelector('b').textContent;
+  try {
+    if(flip){
+      await api('/api/admin/admins/' + encodeURIComponent(id) + '/' + flip.dataset.flip, {method:'POST'});
+    } else if(drop){
+      if(!confirm('Remove ' + name + '?\n\nThey lose access immediately. What they already did stays in the log.')) return;
+      await api('/api/admin/admins/' + encodeURIComponent(id), {method:'DELETE'});
+    } else if(renew){
+      const u = row.querySelector('.empty').textContent.split(' \u00b7 ')[0];
+      const r = await api('/api/admin/admins', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({username: u, name: name})
+      });
+      showInvite(r);
+    } else return;
+    loadAdmins();
+  } catch(err){ flag($('err'), err.message); }
+});
 
 /* --------------------------------------------------------------- telegram */
 

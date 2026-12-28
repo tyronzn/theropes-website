@@ -451,6 +451,60 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     signing in to `/account` needs that same mail. The gate works; getting a
     customer to their ticket needs mail.
 
+17. **Named admin users — built.** Settled 2026-12-28. Until now there was
+    one `ADMIN_PASSWORD` and no user table, so the event log could say a
+    booking was approved but never by whom. `migration 006_admins.sql` adds
+    `admin`, `admin_invite` and `admin_session`; the **Staff** tab in the
+    admin view manages them.
+
+    **Nobody types a password on anyone else's behalf.** A new admin is
+    created with a one-time invite link and sets their own, the same pattern
+    as the customer magic link and the Telegram deep link. The token is
+    SHA-256 hashed, burned with a conditional `UPDATE ... WHERE used_at IS
+    NULL`, lasts 48 hours, and issuing a fresh link deletes any unclaimed
+    one. Minimum 12 characters, enforced server-side.
+
+    **`ADMIN_PASSWORD` stays** as the break-glass owner login and is the only
+    way to mint the first invite, so there is no state in which the park is
+    locked out. It signs in as a real `admin` row (id `owner`) so the log
+    always names an actor; that row cannot be disabled or removed.
+
+    Sessions moved **out of the signed cookie and into D1**. The old cookie
+    was an HMAC of its own expiry signed with the password, which could not
+    carry an identity and could not be revoked. Now disabling someone drops
+    their rows and takes effect on their very next request — tested mid-
+    session.
+
+    `log()` folds the actor into the existing `detail` JSON as `by`, so no
+    migration on `event_log` and old rows stay readable: they simply have no
+    `by`, which is honestly what they mean. Removing a person deletes their
+    sessions and invites but **not** their trail.
+
+    **PBKDF2 is capped by the hosting plan, not by taste.** This Worker is on
+    the Cloudflare **free** plan — 10ms CPU per request — and key derivation
+    is pure CPU, so too high a count means nobody can log in at all. Measured
+    locally: 10k ≈ 3ms, 50k ≈ 9ms, 600k (the OWASP figure) ≈ 90ms. It runs at
+    **20,000**. `iterations` is stored per row, so the paid plan would allow a
+    higher count for new passwords without invalidating existing ones. The
+    12-character floor is what carries the weight here.
+
+    Known limit: login timing still differs between a missing username and a
+    wrong password, because hashing a dummy would cost a second derivation out
+    of that same 10ms. The error message is identical either way.
+
+18. **The landing hero is top-anchored** (2026-12-28). It was
+    `align-items:flex-end` on a `100svh` section, which put the wordmark at
+    the foot of the screen; it now sits under the bar like a masthead,
+    `padding-top: var(--nav-h) + clamp(26px,5vh,58px)`.
+
+    That exposed a latent clash. `brand.css` forced `.nav-logo{opacity:1
+    !important}` below 1100px — right for content pages, where the collapsed
+    bar has nothing else in it — but on the landing page it made the nav
+    wordmark show beside the hero wordmark, the exact doubling-up
+    `.nav--hero` exists to prevent. It was invisible before only because the
+    hero wordmark sat a screen away. `header.nav--hero:not(.stuck)` now keeps
+    the fade-in at those widths.
+
 ## Conventions
 
 - Plain ES modules, no build step, no framework. Keep it that way unless there's

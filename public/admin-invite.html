@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>The Ropes — Set your password</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;1,800&family=Archivo:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#0F0F0F; --ink-2:#181818; --ink-3:#202020;
+  --blush:#E8C8C8; --blush-2:#C6B5B5; --mute:#938689;
+  --hair:rgba(232,200,200,.20); --hair-2:rgba(232,200,200,.40);
+  --f-cond:'Barlow Condensed','Oswald',Impact,sans-serif;
+  --f-body:'Archivo',system-ui,-apple-system,sans-serif;
+  --r-sm:6px;
+}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--blush);font-family:var(--f-body);font-size:15px;line-height:1.6;
+  display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;-webkit-font-smoothing:antialiased}
+img{display:block;max-width:100%}
+button,input{font:inherit;color:inherit}
+.box{width:100%;max-width:430px}
+.box>img{height:46px;margin:0 auto 26px;opacity:.95}
+.card{background:var(--ink-2);border:1px solid var(--hair);border-radius:14px;padding:28px}
+.banner{display:inline-block;background:var(--blush);transform:skewX(-11deg);padding:6px 20px;margin-bottom:20px}
+.banner>span{display:block;transform:skewX(11deg);font-family:var(--f-cond);font-weight:800;font-style:italic;
+  text-transform:uppercase;color:#000;font-size:26px;line-height:1.05}
+.lbl{font:700 11px/1 var(--f-body);letter-spacing:.16em;text-transform:uppercase;color:var(--mute);margin:0 0 7px}
+input{width:100%;background:var(--ink-3);border:1px solid var(--hair);border-radius:var(--r-sm);padding:11px 13px;color:var(--blush)}
+input:focus{outline:none;border-color:var(--hair-2)}
+.btn{display:inline-block;border:none;background:var(--blush);transform:skewX(-11deg);padding:9px 20px;cursor:pointer;transition:.15s}
+.btn>span{display:block;transform:skewX(11deg);font-family:var(--f-cond);font-weight:800;font-style:italic;
+  text-transform:uppercase;color:#000;font-size:16px}
+.btn:hover:not(:disabled){background:#fff}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+.meta{color:var(--mute);font-size:13.5px;margin:14px 0 0}
+.flag{display:none;border-left:2px solid var(--blush);padding:9px 12px;margin-bottom:16px;font-size:14px;background:rgba(232,200,200,.06)}
+.flag.show{display:block}
+.ok{text-align:center}
+.ok h1{font-family:var(--f-cond);font-weight:800;font-size:30px;text-transform:uppercase;margin:0 0 10px}
+a{color:var(--blush)}
+.bar{height:3px;background:var(--ink-3);border-radius:2px;margin-top:9px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--blush-2);transition:width .2s}
+</style>
+</head>
+<body>
+<div class="box">
+  <img src="/the-ropes-logo.svg" alt="The Ropes">
+  <div class="card" id="card">
+    <div class="banner"><span>Set your password</span></div>
+    <div class="flag" id="err"></div>
+    <div id="form">
+      <p class="meta" style="margin:0 0 18px">You have been added as staff at The Ropes. Choose a
+        password and you are in. Nobody else ever sees it.</p>
+      <div class="lbl">New password</div>
+      <input type="password" id="pw" autocomplete="new-password" placeholder="at least 12 characters">
+      <div class="bar"><i id="meter"></i></div>
+      <div class="lbl" style="margin-top:16px">Again, to be sure</div>
+      <input type="password" id="pw2" autocomplete="new-password" placeholder="••••••••••••">
+      <div style="margin-top:20px"><button class="btn" id="go"><span>Set it →</span></button></div>
+      <p class="meta">This link works once and then stops. If it has lapsed, ask Tyron for a fresh one.</p>
+    </div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const token = new URLSearchParams(location.search).get('t') || '';
+const MIN = 12;
+
+function flag(msg){
+  const el = $('err');
+  el.textContent = msg || '';
+  el.classList.toggle('show', !!msg);
+}
+
+if(!token){
+  $('form').style.display = 'none';
+  flag('This link is incomplete. Ask for a new one.');
+}
+
+/* Only a nudge toward something longer — the server is what enforces the
+   floor, and it does not care about variety, only length. */
+$('pw').addEventListener('input', () => {
+  const n = $('pw').value.length;
+  $('meter').style.width = Math.min(100, Math.round(n / 18 * 100)) + '%';
+});
+
+async function submit(){
+  const pw = $('pw').value, pw2 = $('pw2').value;
+  flag('');
+  if(pw.length < MIN) return flag('Make it at least ' + MIN + ' characters.');
+  if(pw !== pw2)      return flag('Those two do not match.');
+
+  $('go').disabled = true;
+  try {
+    const r = await fetch('/api/admin/invite/claim', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({token, password: pw})
+    });
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok){ flag(d.error || 'That did not work.'); $('go').disabled = false; return; }
+    $('card').innerHTML =
+      '<div class="ok"><h1>You are set, ' + (d.name || d.username).replace(/[<&>]/g, '') + '</h1>' +
+      '<p class="meta" style="margin-bottom:22px">Sign in as <b>' + d.username.replace(/[<&>]/g, '') +
+      '</b> with the password you just chose.</p>' +
+      '<a class="btn" href="/admin"><span>Go to admin →</span></a></div>';
+  } catch(e){
+    flag('Could not reach the server. Try again.');
+    $('go').disabled = false;
+  }
+}
+$('go').onclick = submit;
+$('pw2').addEventListener('keydown', e => { if(e.key === 'Enter') submit(); });
+</script>
+</body>
+</html>

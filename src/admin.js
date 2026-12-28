@@ -2,11 +2,21 @@
  * Admin — approve Home Towers guest bookings, open and close days, and see
  * who is riding.
  *
- * Auth is deliberately small: one owner, one password, held as the
- * ADMIN_PASSWORD secret. There is no user table and the password is never
- * stored anywhere — the session cookie carries its own expiry plus an HMAC
- * of that expiry signed with the password itself, so rotating the secret
- * invalidates every live session at once.
+ * Auth is per person. Each admin is a row in `admin` with their own
+ * PBKDF2 password hash, and sessions live in `admin_session` in D1 rather
+ * than in a signed cookie, so disabling someone revokes them mid-shift
+ * instead of waiting out the expiry. Every action they take is logged
+ * against their name, which is the whole point: approvals and cancellations
+ * move money.
+ *
+ * Nobody ever types a password on someone else's behalf. A new admin is
+ * invited with a one-time link and sets their own, the same pattern the
+ * customer magic link and the Telegram deep link already use.
+ *
+ * ADMIN_PASSWORD remains as the break-glass owner login and is the only way
+ * to mint the first invite, so there is no state in which the park is locked
+ * out of its own admin. It logs in as a real `admin` row (id 'owner') so the
+ * event log always names an actor.
  *
  * If ADMIN_PASSWORD is unset, every admin route 404s. A half-configured
  * deploy is therefore shut, not open.
@@ -21,6 +31,25 @@ const COOKIE = 'tr_admin';
 const SESSION_HOURS = 12;
 const MAX_FAILS = 10;              // per IP, per quarter hour
 const FAIL_WINDOW_MIN = 15;
+const INVITE_HOURS = 48;           // long enough to hand over in person
+const MIN_PASSWORD = 12;
+const OWNER_ID = 'owner';
+
+/**
+ * PBKDF2 rounds. Deliberately below the OWASP figure of 600k: this Worker is
+ * on Cloudflare's free plan, which allows **10ms of CPU per request**, and
+ * key derivation is pure CPU — exceed it and the response is killed, so too
+ * high a count here means nobody can log in at all.
+ *
+ * Measured locally: 10k ≈ 3ms, 50k ≈ 9ms, 600k ≈ 90ms. 20k leaves room for
+ * the rest of the request rather than spending the whole budget on hashing.
+ * The floor of 12 characters on the password is what carries the weight here;
+ * at that length the iteration count is not what an attacker is defeated by.
+ *
+ * `iterations` is stored per row, so moving to the paid plan allows a higher
+ * count to be adopted for new passwords without invalidating existing ones.
+ */
+const PBKDF2_ITERATIONS = 20000;
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -30,9 +59,16 @@ const json = (data, status = 200, headers = {}) =>
 
 const now = () => new Date().toISOString();
 
-async function log(env, bookingId, kind, detail) {
+/**
+ * `by` is folded into the detail JSON rather than given its own column, so
+ * this needs no migration on event_log and old rows stay readable — they
+ * simply have no `by`, which is honestly what they mean: taken when there
+ * was only one shared password and no way to tell who it was.
+ */
+async function log(env, bookingId, kind, detail, actor) {
+  const d = actor ? { ...(detail || {}), by: actor.username } : detail;
   await env.DB.prepare('INSERT INTO event_log (booking_id,kind,detail,created_at) VALUES (?,?,?,?)')
-    .bind(bookingId, kind, detail ? JSON.stringify(detail) : null, now()).run();
+    .bind(bookingId, kind, d ? JSON.stringify(d) : null, now()).run();
 }
 
 const slotKey = (date, hour) => `${date}T${String(hour).padStart(2, '0')}`;
@@ -69,18 +105,53 @@ async function safeEqual(a, b) {
   return diff === 0;
 }
 
-async function issueSession(env) {
-  const exp = Date.now() + SESSION_HOURS * 3600_000;
-  return `${exp}.${await hmac(env.ADMIN_PASSWORD, 'admin:' + exp)}`;
+/** Tokens are stored as hashes only; the raw value exists in the cookie or
+ *  the invite link and nowhere else. */
+async function sha256(value) {
+  return b64url(await crypto.subtle.digest('SHA-256', enc.encode(value)));
 }
 
-async function sessionValid(env, token) {
-  if (!token) return false;
-  const dot = token.lastIndexOf('.');
-  if (dot < 1) return false;
-  const exp = token.slice(0, dot), sig = token.slice(dot + 1);
-  if (!/^\d+$/.test(exp) || Number(exp) < Date.now()) return false;
-  return safeEqual(sig, await hmac(env.ADMIN_PASSWORD, 'admin:' + exp));
+const newToken = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
+
+/** PBKDF2-HMAC-SHA256. Salt is per user, iterations are per row. */
+async function hashPassword(password, salt, iterations) {
+  const key = await crypto.subtle.importKey(
+    'raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: enc.encode(salt), iterations, hash: 'SHA-256' }, key, 256);
+  return b64url(bits);
+}
+
+async function issueSession(env, adminId, ip) {
+  const token = newToken();
+  const expires = new Date(Date.now() + SESSION_HOURS * 3600_000).toISOString();
+  await env.DB.prepare(
+    'INSERT INTO admin_session (token_hash,admin_id,expires_at,created_at,ip) VALUES (?,?,?,?,?)')
+    .bind(await sha256(token), adminId, expires, now(), ip || null).run();
+  return token;
+}
+
+/**
+ * Resolves a cookie to the person holding it, or null. A disabled admin
+ * fails here rather than at each route, so switching someone off takes
+ * effect on their very next request.
+ */
+async function whoami(env, token) {
+  if (!token) return null;
+  const row = await env.DB.prepare(
+    `SELECT a.id, a.username, a.display_name, a.disabled, s.expires_at
+       FROM admin_session s JOIN admin a ON a.id = s.admin_id
+      WHERE s.token_hash = ?`).bind(await sha256(token)).first();
+  if (!row || row.disabled || row.expires_at <= now()) return null;
+  return { id: row.id, username: row.username, name: row.display_name };
+}
+
+/** The owner row exists so that break-glass logins have a name in the log. */
+async function ensureOwner(env) {
+  await env.DB.prepare(
+    `INSERT INTO admin (id,username,display_name,disabled,created_at)
+     VALUES (?,?,?,0,?) ON CONFLICT(id) DO NOTHING`)
+    .bind(OWNER_ID, OWNER_ID, 'Owner (break-glass)', now()).run();
 }
 
 function readCookie(request, name) {
@@ -112,13 +183,172 @@ async function login(env, request) {
   if (recent && recent.n >= MAX_FAILS) return json({ error: 'too many attempts' }, 429);
 
   const body = await request.json().catch(() => ({}));
+  const username = (typeof body.username === 'string' ? body.username : '').trim();
   const given = typeof body.password === 'string' ? body.password : '';
-  if (!(await safeEqual(given, env.ADMIN_PASSWORD))) {
-    await log(env, null, 'admin_login_failed', { ip });
-    return json({ error: 'wrong password' }, 401);
+
+  // One message for every failure, so the form never confirms that a
+  // username exists. Timing still differs between a missing user and a wrong
+  // password, because hashing a dummy would cost a second derivation and the
+  // CPU budget here is 10ms; with two admins that is a trade worth making.
+  const no = async reason => {
+    await log(env, null, 'admin_login_failed', { ip, username: username || null, reason });
+    return json({ error: 'wrong username or password' }, 401);
+  };
+
+  // Break-glass: no username, the shared owner secret. Kept so the park can
+  // always get in, and so the very first invite has someone to come from.
+  if (!username || username.toLowerCase() === OWNER_ID) {
+    if (!(await safeEqual(given, env.ADMIN_PASSWORD))) return no('owner password');
+    await ensureOwner(env);
+    await env.DB.prepare('UPDATE admin SET last_login_at=? WHERE id=?').bind(now(), OWNER_ID).run();
+    await log(env, null, 'admin_login', { ip, owner: true }, { username: OWNER_ID });
+    return json({ ok: true, username: OWNER_ID, name: 'Owner (break-glass)', owner: true },
+                200, { 'Set-Cookie': setCookie(await issueSession(env, OWNER_ID, ip)) });
   }
-  await log(env, null, 'admin_login', { ip });
-  return json({ ok: true }, 200, { 'Set-Cookie': setCookie(await issueSession(env)) });
+
+  const a = await env.DB.prepare(
+    `SELECT id,username,display_name,password_hash,password_salt,iterations,disabled
+       FROM admin WHERE lower(username) = lower(?)`).bind(username).first();
+
+  // A row with no hash is an invite that was never claimed. It must not be a
+  // way in, and it must not read differently from a wrong password.
+  if (!a || !a.password_hash) return no('no such admin');
+  if (a.disabled) return no('disabled');
+
+  const attempt = await hashPassword(given, a.password_salt, a.iterations);
+  if (!(await safeEqual(attempt, a.password_hash))) return no('wrong password');
+
+  await env.DB.prepare('UPDATE admin SET last_login_at=? WHERE id=?').bind(now(), a.id).run();
+  await log(env, null, 'admin_login', { ip }, { username: a.username });
+  return json({ ok: true, username: a.username, name: a.display_name },
+              200, { 'Set-Cookie': setCookie(await issueSession(env, a.id, ip)) });
+}
+
+/* ------------------------------------------------------------ admin users */
+
+/** Everyone who can get in, and whether they ever have. */
+async function listAdmins(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT a.id,a.username,a.display_name,a.disabled,a.created_at,a.created_by,a.last_login_at,
+            (a.password_hash IS NOT NULL) AS claimed,
+            (SELECT COUNT(*) FROM admin_session s
+              WHERE s.admin_id = a.id AND s.expires_at > ?) AS sessions,
+            (SELECT MIN(i.expires_at) FROM admin_invite i
+              WHERE i.admin_id = a.id AND i.used_at IS NULL AND i.expires_at > ?) AS invite_expires
+       FROM admin a ORDER BY (a.id = ?) DESC, lower(a.username)`)
+    .bind(now(), now(), OWNER_ID).all();
+  return json({ admins: results, owner: OWNER_ID });
+}
+
+/**
+ * Create the person and hand back a one-time link. The link is returned once
+ * and never stored, so it has to be copied now — the same contract as the
+ * Telegram invite.
+ */
+async function inviteAdmin(env, request, url, actor) {
+  const body = await request.json().catch(() => ({}));
+  const username = (typeof body.username === 'string' ? body.username : '').trim();
+  const name = (typeof body.name === 'string' ? body.name : '').trim() || username;
+
+  if (!/^[a-z0-9._-]{2,32}$/i.test(username))
+    return json({ error: 'username must be 2-32 letters, numbers, dot, dash or underscore' }, 400);
+  if (username.toLowerCase() === OWNER_ID)
+    return json({ error: 'owner is reserved for the break-glass login' }, 400);
+
+  const existing = await env.DB.prepare(
+    'SELECT id,password_hash FROM admin WHERE lower(username)=lower(?)').bind(username).first();
+
+  let id = existing?.id;
+  if (existing && existing.password_hash)
+    return json({ error: 'that admin already has a password — reset it instead' }, 409);
+
+  if (!id) {
+    id = crypto.randomUUID();
+    await env.DB.prepare(
+      `INSERT INTO admin (id,username,display_name,disabled,created_at,created_by)
+       VALUES (?,?,?,0,?,?)`).bind(id, username, name, now(), actor.username).run();
+  }
+
+  // Any earlier unclaimed invite for this person stops working now, so a
+  // link that went astray cannot be used after a fresh one is issued.
+  await env.DB.prepare('DELETE FROM admin_invite WHERE admin_id=? AND used_at IS NULL')
+    .bind(id).run();
+
+  const token = newToken();
+  const expires = new Date(Date.now() + INVITE_HOURS * 3600_000).toISOString();
+  await env.DB.prepare(
+    `INSERT INTO admin_invite (token_hash,admin_id,expires_at,created_at,created_by)
+     VALUES (?,?,?,?,?)`).bind(await sha256(token), id, expires, now(), actor.username).run();
+
+  await log(env, null, 'admin_invited', { username, name }, actor);
+  const origin = env.PUBLIC_ORIGIN || url.origin;
+  return json({ ok: true, username, name, expires_at: expires,
+                url: `${origin}/admin-invite?t=${token}`, hours: INVITE_HOURS });
+}
+
+/**
+ * Claim an invite. Unauthenticated by design — the token is the credential,
+ * which is why it is single use and short lived.
+ */
+async function claimInvite(env, request) {
+  const body = await request.json().catch(() => ({}));
+  const token = typeof body.token === 'string' ? body.token : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+
+  if (password.length < MIN_PASSWORD)
+    return json({ error: `password must be at least ${MIN_PASSWORD} characters` }, 400);
+
+  const inv = await env.DB.prepare(
+    `SELECT i.token_hash, i.admin_id, a.username, a.display_name
+       FROM admin_invite i JOIN admin a ON a.id = i.admin_id
+      WHERE i.token_hash = ? AND i.used_at IS NULL AND i.expires_at > ?`)
+    .bind(await sha256(token), now()).first();
+  if (!inv) return json({ error: 'this link has expired or has already been used' }, 404);
+
+  // Burn first, conditionally. Two tabs on the same link must not both set a
+  // password, and a link prefetched by a chat client must not be spendable.
+  const burn = await env.DB.prepare(
+    'UPDATE admin_invite SET used_at=? WHERE token_hash=? AND used_at IS NULL')
+    .bind(now(), inv.token_hash).run();
+  if (!burn.meta.changes) return json({ error: 'this link has already been used' }, 409);
+
+  const salt = newToken();
+  const hash = await hashPassword(password, salt, PBKDF2_ITERATIONS);
+  await env.DB.prepare(
+    'UPDATE admin SET password_hash=?, password_salt=?, iterations=?, disabled=0 WHERE id=?')
+    .bind(hash, salt, PBKDF2_ITERATIONS, inv.admin_id).run();
+
+  await log(env, null, 'admin_claimed', { username: inv.username }, { username: inv.username });
+  return json({ ok: true, username: inv.username, name: inv.display_name });
+}
+
+/** Switch someone off without destroying the trail of what they did. */
+async function setAdminDisabled(env, id, disabled, actor) {
+  if (id === OWNER_ID) return json({ error: 'the break-glass owner cannot be disabled' }, 400);
+  const a = await env.DB.prepare('SELECT username FROM admin WHERE id=?').bind(id).first();
+  if (!a) return json({ error: 'no such admin' }, 404);
+
+  await env.DB.prepare('UPDATE admin SET disabled=? WHERE id=?').bind(disabled ? 1 : 0, id).run();
+  if (disabled) await env.DB.prepare('DELETE FROM admin_session WHERE admin_id=?').bind(id).run();
+  await log(env, null, disabled ? 'admin_disabled' : 'admin_enabled', { username: a.username }, actor);
+  return json({ ok: true });
+}
+
+/** Remove the person. Sessions and invites go with them, the log does not. */
+async function deleteAdmin(env, id, actor) {
+  if (id === OWNER_ID) return json({ error: 'the break-glass owner cannot be removed' }, 400);
+  if (id === actor.id) return json({ error: 'you cannot remove yourself' }, 400);
+  const a = await env.DB.prepare('SELECT username FROM admin WHERE id=?').bind(id).first();
+  if (!a) return json({ error: 'no such admin' }, 404);
+
+  // Foreign keys point at admin(id), so the children go first.
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM admin_session WHERE admin_id=?').bind(id),
+    env.DB.prepare('DELETE FROM admin_invite WHERE admin_id=?').bind(id),
+    env.DB.prepare('DELETE FROM admin WHERE id=?').bind(id),
+  ]);
+  await log(env, null, 'admin_removed', { username: a.username }, actor);
+  return json({ ok: true });
 }
 
 /** Every booking on one day, with the slot grid and the day's closure state. */
@@ -269,9 +499,10 @@ async function pending(env) {
   return json({ bookings: results });
 }
 
-async function decide(env, bookingId, approve) {
+async function decide(env, bookingId, approve, actor) {
   const r = await decideBooking(env, bookingId, approve);
   if (!r.ok) return json({ error: r.error }, r.code);
+  await log(env, bookingId, approve ? 'admin_approved' : 'admin_declined', null, actor);
   return json({ ok: true, id: r.id, status: r.status });
 }
 
@@ -282,7 +513,7 @@ async function closures(env) {
   return json({ closures: results });
 }
 
-async function closeDay(env, request) {
+async function closeDay(env, request, actor) {
   const { day: d, reason } = await request.json().catch(() => ({}));
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return json({ error: 'day must be YYYY-MM-DD' }, 400);
 
@@ -294,15 +525,15 @@ async function closeDay(env, request) {
 
   await env.DB.prepare('INSERT OR REPLACE INTO closure (day,reason) VALUES (?,?)')
     .bind(d, reason || null).run();
-  await log(env, null, 'day_closed', { day: d, reason: reason || null, existing: booked?.n || 0 });
+  await log(env, null, 'day_closed', { day: d, reason: reason || null, existing: booked?.n || 0 }, actor);
   return json({ ok: true, day: d, existingBookings: booked?.n || 0 });
 }
 
-async function openDay(env, url) {
+async function openDay(env, url, actor) {
   const d = url.searchParams.get('day');
   if (!d) return json({ error: 'day required' }, 400);
   await env.DB.prepare('DELETE FROM closure WHERE day=?').bind(d).run();
-  await log(env, null, 'day_opened', { day: d });
+  await log(env, null, 'day_opened', { day: d }, actor);
   return json({ ok: true, day: d });
 }
 
@@ -313,21 +544,40 @@ export async function handleAdmin(env, request, url) {
   const p = url.pathname, m = request.method;
 
   if (p === '/api/admin/login' && m === 'POST') return login(env, request);
-  if (p === '/api/admin/logout' && m === 'POST')
+  if (p === '/api/admin/logout' && m === 'POST') {
+    const token = readCookie(request, COOKIE);
+    if (token) await env.DB.prepare('DELETE FROM admin_session WHERE token_hash=?')
+      .bind(await sha256(token)).run();
     return json({ ok: true }, 200, { 'Set-Cookie': clearCookie() });
+  }
+
+  // Claiming an invite happens before any session exists: the token is the
+  // credential. Kept above the session gate for that reason.
+  if (p === '/api/admin/invite/claim' && m === 'POST') return claimInvite(env, request);
 
   // ---- everything past here needs a live session
-  if (!(await sessionValid(env, readCookie(request, COOKIE))))
-    return json({ error: 'unauthorised' }, 401);
+  const actor = await whoami(env, readCookie(request, COOKIE));
+  if (!actor) return json({ error: 'unauthorised' }, 401);
 
-  if (p === '/api/admin/session' && m === 'GET') return json({ ok: true });
+  if (p === '/api/admin/session' && m === 'GET')
+    return json({ ok: true, username: actor.username, name: actor.name,
+                  owner: actor.id === OWNER_ID });
+
+  if (p === '/api/admin/admins' && m === 'GET') return listAdmins(env);
+  if (p === '/api/admin/admins' && m === 'POST') return inviteAdmin(env, request, url, actor);
+
+  const flip = p.match(/^\/api\/admin\/admins\/([^/]+)\/(disable|enable)$/);
+  if (flip && m === 'POST') return setAdminDisabled(env, flip[1], flip[2] === 'disable', actor);
+
+  const drop = p.match(/^\/api\/admin\/admins\/([^/]+)$/);
+  if (drop && m === 'DELETE') return deleteAdmin(env, drop[1], actor);
   if (p === '/api/admin/day' && m === 'GET') return day(env, url);
   if (p === '/api/admin/pending' && m === 'GET') return pending(env);
   if (p === '/api/admin/bookings' && m === 'GET') return bookings(env, url);
   if (p === '/api/admin/retention' && m === 'GET') return json(await assess(env));
   if (p === '/api/admin/closures' && m === 'GET') return closures(env);
-  if (p === '/api/admin/closures' && m === 'POST') return closeDay(env, request);
-  if (p === '/api/admin/closures' && m === 'DELETE') return openDay(env, url);
+  if (p === '/api/admin/closures' && m === 'POST') return closeDay(env, request, actor);
+  if (p === '/api/admin/closures' && m === 'DELETE') return openDay(env, url, actor);
 
   if (p === '/api/admin/telegram/link' && m === 'POST') {
     const r = await createInvite(env, 'admin');
@@ -344,7 +594,7 @@ export async function handleAdmin(env, request, url) {
     const id = url.searchParams.get('chat');
     if (!id) return json({ error: 'chat required' }, 400);
     await env.DB.prepare('DELETE FROM telegram_link WHERE chat_id=?').bind(id).run();
-    await log(env, null, 'telegram_unlinked', { chat: id });
+    await log(env, null, 'telegram_unlinked', { chat: id }, actor);
     return json({ ok: true });
   }
   if (p === '/api/admin/telegram/setup' && m === 'POST') {
@@ -353,11 +603,12 @@ export async function handleAdmin(env, request, url) {
   }
 
   const decision = p.match(/^\/api\/admin\/bookings\/([^/]+)\/(approve|decline)$/);
-  if (decision && m === 'POST') return decide(env, decision[1], decision[2] === 'approve');
+  if (decision && m === 'POST') return decide(env, decision[1], decision[2] === 'approve', actor);
 
   const kill = p.match(/^\/api\/admin\/bookings\/([^/]+)\/cancel$/);
   if (kill && m === 'POST') {
     const r = await cancelBooking(env, kill[1]);
+    if (r.ok) await log(env, kill[1], 'admin_cancelled', null, actor);
     return r.ok ? json({ ok: true, id: r.id, status: r.status }) : json({ error: r.error }, r.code);
   }
 
