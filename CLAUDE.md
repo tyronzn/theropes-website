@@ -662,6 +662,35 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     009 fails with `duplicate column name: admin_id`. That error means it is
     already applied.
 
+24. **A staff account can be edited, and a password can be changed.**
+    2026-12-28. `migration 010_admin_contact.sql` adds `email` and `phone`.
+    Three gaps were open at once: no way to edit anyone, no way to change
+    your own password, and `inviteAdmin` refused a claimed account with
+    *"reset it instead"* — **pointing at a reset that did not exist**. A
+    forgotten password was unrecoverable.
+
+    Re-inviting someone who already has a password **is** the reset:
+    `claimInvite` already overwrote it, so only the 409 had to go, behind an
+    explicit `reset: true` so a mistyped username cannot quietly reset a
+    colleague. The old password keeps working until the link is claimed, so
+    issuing one cannot lock anybody out — tested at both ends.
+
+    `PATCH /api/admin/admins/:id` edits display name, email and phone.
+    **Username is deliberately not editable**: it is the login, and it is the
+    string already written into every `by` in `event_log`, so changing it
+    would quietly rewrite who did what.
+
+    `POST /api/admin/password` changes your own, and only your own, with the
+    current one required — a hijacked session must not be able to lock the
+    real person out, and resetting someone else is what the link is for. It
+    deletes every session of theirs, which is the point of changing it. The
+    owner gets a clear refusal: `ADMIN_PASSWORD` is a Worker secret and only
+    `wrangler secret put` changes it.
+
+    `email` earns its place because Resend is wired and an invite could be
+    emailed rather than copied by hand. **`phone` does nothing functional**
+    — it is a roster note. Neither authenticates anyone.
+
 ## Conventions
 
 - Plain ES modules, no build step, no framework. Keep it that way unless there's

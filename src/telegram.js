@@ -270,6 +270,10 @@ export async function notifyAdmins(env, text) {
 
 const ADMIN_HELP =
   'Staff commands\n\n' +
+  'Checking a rider in: point your phone\u2019s normal camera at the QR on their ' +
+  'ticket. It opens this chat and checks them in. There is no scan button here \u2014 ' +
+  'a bot cannot open your camera, so the camera does the scanning and this does the ' +
+  'deciding. If their phone is flat, use /checkin below.\n\n' +
   '/today — who is riding today\n' +
   '/day YYYY-MM-DD — any other day\n' +
   '/pending — Home Towers guests waiting\n' +

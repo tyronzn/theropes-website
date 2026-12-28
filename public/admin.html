@@ -61,6 +61,8 @@ header.bar .sp{flex:1}
 .gl-n{font:700 11px/1 Archivo,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
 .who{font:600 13px/1 Archivo,sans-serif;color:var(--mute);margin-right:14px;letter-spacing:.02em}
 .ad-you{color:var(--blush)}
+.ad-edit{border-bottom:1px solid var(--hair)}
+.ad-edit.hide{display:none}
 .ad-off{opacity:.5}
 .ad-pill{display:inline-block;font:700 10px/1 Archivo,sans-serif;letter-spacing:.14em;text-transform:uppercase;
   border:1px solid var(--hair);border-radius:999px;padding:4px 9px;color:var(--mute);margin-left:8px}
@@ -277,6 +279,21 @@ input:focus{outline:none;border-color:var(--blush)}
           never handle it. The link works once and lasts 48 hours.</p>
         <div id="adLink"></div>
       </div>
+
+      <div class="card pad" style="margin-top:18px">
+        <div class="banner sm" style="margin-bottom:16px"><span>Your password</span></div>
+        <div class="row" style="align-items:flex-end">
+          <div style="flex:1;min-width:170px"><div class="lbl">Current</div>
+            <input type="password" id="pwNow" autocomplete="current-password"></div>
+          <div style="flex:1;min-width:170px"><div class="lbl">New</div>
+            <input type="password" id="pwNew" autocomplete="new-password"></div>
+          <button class="btn sm" id="pwGo"><span>Change it</span></button>
+        </div>
+        <p class="meta" style="margin:12px 0 0">At least 12 characters. Changing it signs you out
+          everywhere, including any other device you left signed in.</p>
+        <p class="empty" id="pwMsg" style="margin-top:10px"></p>
+      </div>
+
       <div id="adList"></div>
     </section>
   </div>
@@ -880,15 +897,35 @@ async function loadAdmins(){
           (you ? ' <span class="empty">(you)</span>' : '') + state +
           '<div class="empty">' + esc(a.username) + ' \u00b7 ' + last +
             (a.sessions ? ' \u00b7 ' + a.sessions + ' signed in now' : '') + '</div>' +
+          '<div class="empty">' +
+            (a.email ? esc(a.email) : '<i>no email</i>') + ' \u00b7 ' +
+            (a.phone ? esc(a.phone) : '<i>no number</i>') + '</div>' +
         '</div>' +
-        (owner ? '' :
-          '<div class="row" style="gap:8px">' +
+        '<div class="row" style="gap:8px">' +
+          '<button class="btn sm ghost" data-edit="1"><span>Edit</span></button>' +
+          (owner ? '' :
             (a.claimed
               ? '<button class="btn sm ghost" data-flip="' + (a.disabled ? 'enable' : 'disable') + '"><span>' +
-                (a.disabled ? 'Switch on' : 'Switch off') + '</span></button>'
+                  (a.disabled ? 'Switch on' : 'Switch off') + '</span></button>' +
+                '<button class="btn sm ghost" data-reset="1"><span>Reset password</span></button>'
               : '<button class="btn sm ghost" data-renew="1"><span>New link</span></button>') +
-            (you ? '' : '<button class="btn sm ghost" data-drop="1"><span>Remove</span></button>') +
-          '</div>') +
+            (you ? '' : '<button class="btn sm ghost" data-drop="1"><span>Remove</span></button>')) +
+        '</div>' +
+      '</div>' +
+      '<div class="ad-edit hide" data-edit-for="' + esc(a.id) + '">' +
+        '<div class="row" style="align-items:flex-end;padding:12px 0 2px">' +
+          '<div style="flex:1;min-width:150px"><div class="lbl">Their name</div>' +
+            '<input type="text" data-f="name" value="' + esc(a.display_name || '') + '"></div>' +
+          '<div style="flex:1.4;min-width:190px"><div class="lbl">Email</div>' +
+            '<input type="email" data-f="email" placeholder="not set" autocapitalize="off" ' +
+            'spellcheck="false" value="' + esc(a.email || '') + '"></div>' +
+          '<div style="flex:1;min-width:140px"><div class="lbl">Mobile</div>' +
+            '<input type="tel" data-f="phone" placeholder="not set" value="' + esc(a.phone || '') + '"></div>' +
+          '<button class="btn sm" data-save="1"><span>Save</span></button>' +
+        '</div>' +
+        '<p class="empty" style="margin:6px 0 14px">The username <b>' + esc(a.username) +
+          '</b> cannot change \u2014 it is the login, and it is the name already written ' +
+          'against everything this person has done in the log.</p>' +
       '</div>';
     }).join('');
   } catch(e){ $('adList').innerHTML = '<p class="empty">' + esc(e.message) + '</p>'; }
@@ -915,15 +952,54 @@ $('adAdd').onclick = async () => {
   finally { btn.disabled = false; }
 };
 
+$('pwGo').onclick = async () => {
+  const btn = $('pwGo'), msg = $('pwMsg');
+  btn.disabled = true; msg.textContent = '';
+  try {
+    await api('/api/admin/password', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({current: $('pwNow').value, next: $('pwNew').value})
+    });
+    $('pwNow').value = ''; $('pwNew').value = '';
+    msg.textContent = 'Changed. Signing you out\u2026';
+    setTimeout(() => location.reload(), 1200);
+  } catch(e){ msg.textContent = e.message; }
+  finally { btn.disabled = false; }
+};
+
 $('adList').addEventListener('click', async e => {
-  const row = e.target.closest('[data-admin]'); if(!row) return;
+  const panelEl = e.target.closest('[data-edit-for]');
+  const row = panelEl
+    ? $('adList').querySelector('[data-admin="' + CSS.escape(panelEl.dataset.editFor) + '"]')
+    : e.target.closest('[data-admin]');
+  if(!row) return;
   const id = row.dataset.admin;
   const flip = e.target.closest('[data-flip]');
   const drop = e.target.closest('[data-drop]');
   const renew = e.target.closest('[data-renew]');
+  const edit  = e.target.closest('[data-edit]');
+  const save  = e.target.closest('[data-save]');
+  const reset = e.target.closest('[data-reset]');
   const name = row.querySelector('b').textContent;
+  const panel = document.querySelector('[data-edit-for="' + CSS.escape(id) + '"]');
   try {
-    if(flip){
+    if(edit){ panel.classList.toggle('hide'); return; }
+    if(save){
+      const val = f => panel.querySelector('[data-f="' + f + '"]').value;
+      await api('/api/admin/admins/' + encodeURIComponent(id), {
+        method:'PATCH', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({name: val('name'), email: val('email'), phone: val('phone')})
+      });
+    } else if(reset){
+      const u = row.querySelector('.empty').textContent.split(' \u00b7 ')[0];
+      if(!confirm('Send ' + name + ' a new password link?\n\nTheir current password keeps ' +
+                  'working until they use it, so this cannot lock them out.')) return;
+      const r = await api('/api/admin/admins', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({username: u, name: name, reset: true})
+      });
+      showInvite(r);
+    } else if(flip){
       await api('/api/admin/admins/' + encodeURIComponent(id) + '/' + flip.dataset.flip, {method:'POST'});
     } else if(drop){
       if(!confirm('Remove ' + name + '?\n\nThey lose access immediately. What they already did stays in the log.')) return;
@@ -992,17 +1068,20 @@ async function loadTelegram(){
     if(!r.chats.length){ $('tgList').innerHTML = '<p class="empty">No chats connected yet.</p>'; return; }
     $('tgList').innerHTML = r.chats.map(c => {
       const staff = c.role === 'admin';
-      const who = staff
-        ? (c.admin_name || c.admin_username || 'Staff')
-        : (c.email || 'rider');
+      const named = staff ? (c.admin_name || c.admin_username) : null;
+      // An unnamed chat must not read as a named one. 'Staff' in the heading
+      // looked like a person's name and was mistaken for one.
+      const who = staff ? (named || 'Not named yet') : (c.email || 'rider');
       const note = staff && !c.admin_id
-        ? '<div class="empty">Bound before staff chats carried a name \u2014 reconnect it to name them in the log.</div>'
+        ? '<div class="empty">Bound before staff chats carried a name. It still works, but the log ' +
+          'records <b>@' + esc(c.username || 'this chat') + '</b> rather than a person \u2014 make a ' +
+          'fresh staff link to change that.</div>'
         : (staff && c.admin_disabled
             ? '<div class="empty"><b>Switched off</b> \u2014 this chat can no longer run the day.</div>'
             : '');
       return '<div class="row" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--hair)">' +
-        '<div><b>' + esc(who) + '</b>' +
-          (staff ? ' <span class="tag">Staff</span>' : '') +
+        '<div><b' + (staff && !named ? ' class="empty"' : '') + '>' + esc(who) + '</b>' +
+          (staff ? ' <span class="tag' + (named ? '' : ' solid') + '">Staff</span>' : '') +
           (c.username ? ' <span class="empty">@' + esc(c.username) + '</span>' : '') +
           '<div class="empty">chat ' + esc(c.chat_id) + (c.last_seen_at ? ' \u00b7 last used ' + esc(c.last_seen_at.slice(0,10)) : '') + '</div>' +
           note +

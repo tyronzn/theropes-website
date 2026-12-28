@@ -233,8 +233,8 @@ async function login(env, request) {
 /** Everyone who can get in, and whether they ever have. */
 async function listAdmins(env) {
   const { results } = await env.DB.prepare(
-    `SELECT a.id,a.username,a.display_name,a.disabled,a.created_at,a.created_by,a.last_login_at,
-            (a.password_hash IS NOT NULL) AS claimed,
+    `SELECT a.id,a.username,a.display_name,a.email,a.phone,a.disabled,a.created_at,a.created_by,
+            a.last_login_at, (a.password_hash IS NOT NULL) AS claimed,
             (SELECT COUNT(*) FROM admin_session s
               WHERE s.admin_id = a.id AND s.expires_at > ?) AS sessions,
             (SELECT MIN(i.expires_at) FROM admin_invite i
@@ -263,8 +263,12 @@ async function inviteAdmin(env, request, url, actor) {
     'SELECT id,password_hash FROM admin WHERE lower(username)=lower(?)').bind(username).first();
 
   let id = existing?.id;
-  if (existing && existing.password_hash)
-    return json({ error: 'that admin already has a password — reset it instead' }, 409);
+  // Re-inviting someone who already has a password IS the reset — claimInvite
+  // overwrites it. The old password keeps working until the link is claimed,
+  // so issuing one cannot lock anybody out, and `reset` has to be meant: it
+  // stops a typo'd username quietly resetting a colleague.
+  if (existing && existing.password_hash && body.reset !== true)
+    return json({ error: 'that person already has a password', code: 'exists', id: existing.id }, 409);
 
   if (!id) {
     id = crypto.randomUUID();
@@ -284,7 +288,8 @@ async function inviteAdmin(env, request, url, actor) {
     `INSERT INTO admin_invite (token_hash,admin_id,expires_at,created_at,created_by)
      VALUES (?,?,?,?,?)`).bind(await sha256(token), id, expires, now(), actor.username).run();
 
-  await log(env, null, 'admin_invited', { username, name }, actor);
+  await log(env, null, existing?.password_hash ? 'admin_reset' : 'admin_invited',
+            { username, name }, actor);
   const origin = env.PUBLIC_ORIGIN || url.origin;
   return json({ ok: true, username, name, expires_at: expires,
                 url: `${origin}/admin-invite?t=${token}`, hours: INVITE_HOURS });
@@ -324,6 +329,79 @@ async function claimInvite(env, request) {
 
   await log(env, null, 'admin_claimed', { username: inv.username }, { username: inv.username });
   return json({ ok: true, username: inv.username, name: inv.display_name });
+}
+
+/**
+ * Edit a person's details. Username is deliberately not editable: it is the
+ * login, and it is the string already written into every `by` in the event
+ * log, so changing it would quietly rewrite who did what.
+ */
+async function updateAdmin(env, id, request, actor) {
+  const a = await env.DB.prepare('SELECT id,username FROM admin WHERE id=?').bind(id).first();
+  if (!a) return json({ error: 'no such admin' }, 404);
+
+  const body = await request.json().catch(() => ({}));
+  const str = (v, max) => {
+    if (v === null) return null;
+    if (typeof v !== 'string') return undefined;
+    const t = v.trim();
+    return t ? t.slice(0, max) : null;
+  };
+
+  const name  = str(body.name, 80);
+  const email = str(body.email, 160);
+  const phone = str(body.phone, 40);
+
+  if (name === '') return json({ error: 'a name cannot be empty' }, 400);
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+    return json({ error: 'that does not look like an email address' }, 400);
+
+  const sets = [], vals = [];
+  if (name  !== undefined && name !== null) { sets.push('display_name=?'); vals.push(name); }
+  if (email !== undefined) { sets.push('email=?'); vals.push(email); }
+  if (phone !== undefined) { sets.push('phone=?'); vals.push(phone); }
+  if (!sets.length) return json({ error: 'nothing to change' }, 400);
+
+  vals.push(id);
+  await env.DB.prepare(`UPDATE admin SET ${sets.join(',')} WHERE id=?`).bind(...vals).run();
+  await log(env, null, 'admin_edited',
+            { username: a.username, fields: sets.map(x => x.split('=')[0]) }, actor);
+  return json({ ok: true });
+}
+
+/**
+ * Change your own password. Only your own, and only with the current one:
+ * a hijacked session should not be able to lock the real person out, and
+ * resetting someone else is what the one-time link is for.
+ */
+async function changeOwnPassword(env, request, actor) {
+  if (actor.id === OWNER_ID)
+    return json({ error: 'the break-glass password is a Worker secret — change it with ' +
+                         'wrangler secret put ADMIN_PASSWORD' }, 400);
+
+  const body = await request.json().catch(() => ({}));
+  const current = typeof body.current === 'string' ? body.current : '';
+  const next    = typeof body.next === 'string' ? body.next : '';
+  if (next.length < MIN_PASSWORD)
+    return json({ error: `password must be at least ${MIN_PASSWORD} characters` }, 400);
+
+  const row = await env.DB.prepare(
+    'SELECT password_hash,password_salt,iterations FROM admin WHERE id=?').bind(actor.id).first();
+  if (!row?.password_hash) return json({ error: 'no password is set on this account' }, 400);
+
+  const got = await hashPassword(current, row.password_salt, row.iterations);
+  if (got !== row.password_hash) return json({ error: 'that is not your current password' }, 403);
+
+  const salt = newToken();
+  const hash = await hashPassword(next, salt, PBKDF2_ITERATIONS);
+  await env.DB.prepare(
+    'UPDATE admin SET password_hash=?, password_salt=?, iterations=? WHERE id=?')
+    .bind(hash, salt, PBKDF2_ITERATIONS, actor.id).run();
+
+  // Every other session of theirs goes, which is the point of changing it.
+  await env.DB.prepare('DELETE FROM admin_session WHERE admin_id=?').bind(actor.id).run();
+  await log(env, null, 'admin_password_changed', { username: actor.username }, actor);
+  return json({ ok: true, signedOut: true });
 }
 
 /** Switch someone off without destroying the trail of what they did. */
@@ -573,6 +651,10 @@ export async function handleAdmin(env, request, url) {
 
   if (p === '/api/admin/admins' && m === 'GET') return listAdmins(env);
   if (p === '/api/admin/admins' && m === 'POST') return inviteAdmin(env, request, url, actor);
+  if (p === '/api/admin/password' && m === 'POST') return changeOwnPassword(env, request, actor);
+
+  const edit = p.match(/^\/api\/admin\/admins\/([^/]+)$/);
+  if (edit && m === 'PATCH') return updateAdmin(env, edit[1], request, actor);
 
   if (p === '/api/admin/instagram' && m === 'GET') return igStatus(env);
   if (p === '/api/admin/instagram/connect' && m === 'POST') {
