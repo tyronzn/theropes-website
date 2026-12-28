@@ -768,9 +768,17 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     `/legal#data` says exactly that and no more. Switch either on and that
     clause has to change with it.
 
-    Still needing Tyron's Google account: the Search Console property (DNS
-    TXT verification through Cloudflare is cleanest and needs no code) and
-    submitting the sitemap.
+    **Search Console is verified and the sitemap is submitted.** Domain
+    property, verified by a TXT record on the zone root; the record must
+    not be deleted. The manual TXT route was taken over Google's offer to
+    authorise itself against the Cloudflare account, which would have given
+    Google standing API access to the DNS for no extra proof.
+
+    The sitemap read **"Couldn't fetch"** straight after submission and
+    that was a false alarm — 200, `application/xml`, valid, nine URLs,
+    fine under a Googlebot user agent, and "Last read" still empty. A live
+    inspection answered **"URL is available to Google"**. Details and the
+    exact TXT value are in `docs/going-live.md` §5.
 
 ## Conventions
 

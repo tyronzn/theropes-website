@@ -300,6 +300,54 @@ Review if you ever want to read someone else's.
   Instagram tab says so and **Connect** again fixes it. The gallery photos are
   unaffected either way.
 
+## 5. Search and analytics — done, with one thing to watch
+
+All of this is already set up. It is written down because the DNS record
+must not be deleted and one clause on `/legal` depends on two settings.
+
+**Google Search Console** — domain property `theropes.co.za`, verified by
+DNS on 2026-12-28. Verification is this TXT record on the zone root:
+
+```
+TXT  @  google-site-verification=fNjyloOJo_M8WCQiTiM-zRiGcMfs54X7z2JfKHMmoFU
+```
+
+**Do not delete it.** Google re-checks periodically and removing it
+un-verifies the property.
+
+The manual TXT route was chosen on purpose. Google offered to verify
+automatically by having you authorise it against the Cloudflare account,
+which would have given Google standing API access to the DNS. A TXT record
+proves the same thing and grants nothing.
+
+`https://theropes.co.za/sitemap.xml` is submitted. It read **"Couldn't
+fetch"** immediately after submission, which was a false alarm: the file
+returns 200 as `application/xml`, parses, lists nine URLs, and fetches
+fine under a Googlebot user agent, while "Last read" was still empty — the
+status is pessimistic until Google's first read. A live URL inspection of
+the homepage returned **"URL is available to Google"**, and indexing was
+requested. If it still says "Couldn't fetch" days later, that is real;
+check Cloudflare's bot settings first.
+
+**Google Analytics** — property `theropes.co.za` (`p571873827`, *Kiff
+Analytics* account), stream *The Ropes website*, measurement ID
+`G-Z5C9FS64XF`, set in `public/nav.js`.
+
+**Cloudflare Web Analytics** is also running and is deliberately *not* in
+the code: the zone is on Automatic setup so the edge injects the beacon
+itself. Adding it to `nav.js` would double every visit.
+
+> A trap: checking for the beacon with a plain `curl` finds nothing,
+> because the edge only injects for requests that look like a browser.
+> Send an `Accept` and `User-Agent` header, or read the dashboard.
+
+**The clause at `/legal#data` depends on two settings.** It says Google's
+advertising features are not switched on. That is true because **Google
+signals is off** (Analytics → Admin → Data collection) and **no Google Ads
+account is linked** — not because of the flags in `nav.js`, which do not
+work: the hit still goes out with `npa=0` whichever way they are set.
+Switch either setting on and that clause must change with it.
+
 ## Once all three are in
 
 Run a real booking end to end and watch it:
