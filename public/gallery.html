@@ -24,6 +24,12 @@ section{padding:clamp(52px,8vw,96px) 0}
 .tile.tall{aspect-ratio:3/4}
 .tile figcaption{position:absolute;left:14px;bottom:12px;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);font-weight:700}
 .tile svg{width:62%}
+.hide{display:none}
+.ig-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:10px}
+.ig-post{position:relative;aspect-ratio:1;border:1px solid var(--hair);border-radius:10px;overflow:hidden;background:var(--ink-3);display:block;transition:.18s}
+.ig-post:hover{border-color:var(--hair-2);transform:translateY(-3px)}
+.ig-post img{width:100%;height:100%;object-fit:cover;display:block}
+.ig-post .play{position:absolute;right:9px;top:9px;width:17px;height:17px;color:var(--blush);filter:drop-shadow(0 1px 3px #000)}
 .tile img{width:100%;height:100%;object-fit:cover;display:block}
 .tile.photo{background:var(--ink-3)}
 .tile.photo figcaption{background:linear-gradient(180deg,transparent,rgba(0,0,0,.82));left:0;right:0;bottom:0;padding:26px 14px 11px;color:var(--blush-2)}
@@ -157,6 +163,14 @@ footer{padding:clamp(48px,7vw,78px) 0 30px;border-top:1px solid var(--hair)}
         </div>
       </div>
     </div>
+
+    <!-- The live feed, filled in only when Instagram is connected and
+         answering. Hidden by default so a page with no feed shows nothing
+         rather than an empty heading. -->
+    <div id="feed" class="hide" style="margin-top:clamp(28px,4vw,46px)">
+      <p class="meta" style="margin:0 0 14px">Straight from <b>@theropes.co</b></p>
+      <div class="ig-grid" id="feedGrid"></div>
+    </div>
   </div>
 </section>
 
@@ -201,6 +215,34 @@ footer{padding:clamp(48px,7vw,78px) 0 30px;border-top:1px solid var(--hair)}
         (ph.caption ? '<figcaption>' + esc(ph.caption) + '</figcaption>' : '') +
       '</figure>').join('');
   } catch(_) { /* keep the line art */ }
+})();
+
+/* The Instagram feed. Cached by the Worker, so this is one cheap call and
+   never waits on Instagram itself. Stays hidden on failure or an empty
+   feed — the "See it all on Instagram" block above already does that job. */
+(async () => {
+  const box = document.getElementById('feed');
+  if(!box) return;
+  try {
+    const r = await fetch('/api/instagram');
+    if(!r.ok) return;
+    const {posts} = await r.json();
+    if(!posts || !posts.length) return;
+
+    const esc = v => String(v == null ? '' : v)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+    document.getElementById('feedGrid').innerHTML = posts.map(p =>
+      '<a class="ig-post" href="' + esc(p.link) + '" target="_blank" rel="noopener"' +
+         ' aria-label="' + esc(p.caption ? p.caption.slice(0,80) : 'Instagram post') + '">' +
+        '<img src="' + esc(p.url) + '" alt="' + esc(p.caption ? p.caption.slice(0,110) : 'From Instagram') +
+          '" loading="lazy" decoding="async">' +
+        (p.type === 'VIDEO'
+          ? '<svg class="play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'
+          : '') +
+      '</a>').join('');
+    box.classList.remove('hide');
+  } catch(_) { /* leave it hidden */ }
 })();
 </script>
 <script src="/nav.js"></script>

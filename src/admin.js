@@ -26,6 +26,9 @@ import { assess } from './retention.js';
 import { decideBooking, cancelBooking } from './bookingops.js';
 import { createInvite, registerWebhook } from './telegram.js';
 import { listGallery, uploadPhoto, deletePhoto, movePhoto, updatePhoto } from './gallery.js';
+import { connectUrl as igConnect, callback as igCallback, status as igStatus,
+         disconnect as igDisconnect, refreshToken as igRefreshToken,
+         refreshFeed as igRefreshFeed } from './instagram.js';
 
 const enc = new TextEncoder();
 const COOKIE = 'tr_admin';
@@ -552,6 +555,10 @@ export async function handleAdmin(env, request, url) {
     return json({ ok: true }, 200, { 'Set-Cookie': clearCookie() });
   }
 
+  // Instagram sends the browser back here. It carries no admin cookie of its
+  // own; the state nonce minted at connect time is what proves it is ours.
+  if (p === '/api/admin/instagram/callback' && m === 'GET') return igCallback(env, url);
+
   // Claiming an invite happens before any session exists: the token is the
   // credential. Kept above the session gate for that reason.
   if (p === '/api/admin/invite/claim' && m === 'POST') return claimInvite(env, request);
@@ -566,6 +573,21 @@ export async function handleAdmin(env, request, url) {
 
   if (p === '/api/admin/admins' && m === 'GET') return listAdmins(env);
   if (p === '/api/admin/admins' && m === 'POST') return inviteAdmin(env, request, url, actor);
+
+  if (p === '/api/admin/instagram' && m === 'GET') return igStatus(env);
+  if (p === '/api/admin/instagram/connect' && m === 'POST') {
+    const r = await igConnect(env);
+    return r.error ? json({ error: r.error }, 503) : json(r);
+  }
+  if (p === '/api/admin/instagram/refresh' && m === 'POST') {
+    const t = await igRefreshToken(env, true);
+    const f = await igRefreshFeed(env);
+    return json({ token: t, feed: f });
+  }
+  if (p === '/api/admin/instagram' && m === 'DELETE') {
+    await log(env, null, 'instagram_disconnected', null, actor);
+    return igDisconnect(env);
+  }
 
   if (p === '/api/admin/gallery' && m === 'GET') return listGallery(env);
   if (p === '/api/admin/gallery' && m === 'POST') return uploadPhoto(env, request, url, actor);

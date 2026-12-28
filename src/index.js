@@ -8,6 +8,7 @@ import { handleTelegramWebhook, notifyAdmins, sweepInvites } from './telegram.js
 import { handleAdmin } from './admin.js';
 import { purge } from './retention.js';
 import { publicGallery, serveMedia } from './gallery.js';
+import { publicFeed as igFeed, refreshToken as igRefreshToken, refreshFeed as igRefreshFeed } from './instagram.js';
 
 export { Slot };
 
@@ -296,6 +297,7 @@ export default {
     if (p.startsWith('/api/')) {
       try {
         if (p === '/api/gallery' && request.method === 'GET') return await publicGallery(env);
+        if (p === '/api/instagram' && request.method === 'GET') return await igFeed(env, ctx);
         if (p.startsWith('/api/admin/')) return await handleAdmin(env, request, url);
         if (p.startsWith('/api/account/') || p === '/api/me' || p.startsWith('/api/me/'))
           return await handleAccount(env, request, url);
@@ -372,6 +374,14 @@ export default {
     if (event.cron === '15 1 * * *') {
       const r = await purge(env);
       console.log('retention', r.dryRun ? '(dry run)' : '(live)', JSON.stringify(r.counts));
+
+      // The Instagram token dies after 60 days and cannot be revived once it
+      // has, so this runs daily rather than close to the wire. Both are
+      // wrapped: a social feed must never be able to break the purge job.
+      try { console.log('ig token', JSON.stringify(await igRefreshToken(env))); }
+      catch (e) { console.log('ig token failed', e.message); }
+      try { console.log('ig feed', JSON.stringify(await igRefreshFeed(env))); }
+      catch (e) { console.log('ig feed failed', e.message); }
       return;
     }
 

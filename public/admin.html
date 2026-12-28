@@ -147,6 +147,7 @@ input:focus{outline:none;border-color:var(--blush)}
       <button class="tab" data-tab="retention">Retention</button>
       <button class="tab" data-tab="telegram">Telegram</button>
       <button class="tab" data-tab="gallery">Gallery</button>
+      <button class="tab" data-tab="insta">Instagram</button>
       <button class="tab" data-tab="admins">Staff</button>
     </div>
 
@@ -247,6 +248,20 @@ input:focus{outline:none;border-color:var(--blush)}
       <div class="gl" id="glList"></div>
     </section>
 
+    <!-- instagram -->
+    <section id="t-insta" class="hide">
+      <div class="card pad">
+        <div class="banner sm" style="margin-bottom:16px"><span>Instagram feed</span></div>
+        <div id="igState"><p class="empty">Loading…</p></div>
+        <div class="row" style="gap:8px;margin-top:16px">
+          <button class="btn sm" id="igConnect"><span>Connect Instagram</span></button>
+          <button class="btn sm ghost" id="igRefresh"><span>Refresh now</span></button>
+          <button class="btn sm ghost" id="igDrop"><span>Disconnect</span></button>
+        </div>
+        <p class="meta" id="igMsg" style="margin:12px 0 0"></p>
+      </div>
+    </section>
+
     <!-- staff -->
     <section id="t-admins" class="hide">
       <div class="card pad">
@@ -334,7 +349,7 @@ $('logout').onclick = async () => {
 
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
-  ['pending','day','all','retention','closures','telegram','gallery','admins'].forEach(k => $('t-' + k).classList.toggle('hide', k !== t.dataset.tab));
+  ['pending','day','all','retention','closures','telegram','gallery','insta','admins'].forEach(k => $('t-' + k).classList.toggle('hide', k !== t.dataset.tab));
   flag($('err'), '');
   if(t.dataset.tab === 'pending')  loadPending();
   if(t.dataset.tab === 'day')      loadDay();
@@ -343,6 +358,7 @@ document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   if(t.dataset.tab === 'retention') loadRetention();
   if(t.dataset.tab === 'telegram')  loadTelegram();
   if(t.dataset.tab === 'gallery')   loadGallery();
+  if(t.dataset.tab === 'insta')     loadInsta();
   if(t.dataset.tab === 'admins')    loadAdmins();
 });
 
@@ -770,6 +786,72 @@ $('glList').addEventListener('click', async e => {
     loadGallery();
   } catch(err){ flag($('err'), err.message); }
 });
+
+/* -------------------------------------------------------------- instagram */
+
+async function loadInsta(){
+  $('igState').innerHTML = '<p class="empty">Loading\u2026</p>';
+  try {
+    const s = await api('/api/admin/instagram');
+    const rows = [];
+
+    if(!s.configured){
+      rows.push('<p class="empty"><b>Not set up yet.</b> IG_APP_ID and IG_APP_SECRET are not set. ' +
+                'The steps are in docs/going-live.md.</p>');
+    } else if(!s.connected){
+      rows.push('<p class="empty">Set up, but not connected. Press Connect and say yes on Instagram.</p>');
+    } else {
+      const warn = s.days_left !== null && s.days_left < 10;
+      rows.push('<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--hair)">' +
+        '<span>Connected</span><b>' + (s.user_id ? esc(s.user_id) : 'yes') + '</b></div>');
+      rows.push('<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--hair)">' +
+        '<span>Token good for</span><b' + (warn ? ' style="color:var(--blush)"' : '') + '>' +
+        (s.days_left === null ? 'unknown' : s.days_left + ' days') + '</b></div>');
+      rows.push('<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--hair)">' +
+        '<span>Posts cached</span><b>' + s.posts + '</b></div>');
+      rows.push('<div class="row" style="justify-content:space-between;padding:8px 0">' +
+        '<span>Last fetched</span><b>' + (s.cached_at ? esc(s.cached_at.slice(0,16).replace('T',' ')) : 'never') + '</b></div>');
+    }
+
+    if(s.error) rows.push('<p class="empty" style="margin-top:10px">Last error: <b>' + esc(s.error) + '</b></p>');
+    rows.push('<p class="meta" style="margin-top:14px">Redirect URI, which must match the one in the Meta app exactly:<br>' +
+              '<b>' + esc(s.redirect_uri) + '</b></p>');
+
+    $('igState').innerHTML = rows.join('');
+    $('igConnect').disabled = !s.configured;
+    $('igRefresh').disabled = !s.connected;
+    $('igDrop').disabled = !s.connected;
+  } catch(e){ $('igState').innerHTML = '<p class="empty">' + esc(e.message) + '</p>'; }
+}
+
+$('igConnect').onclick = async () => {
+  $('igMsg').textContent = 'Asking Instagram\u2026';
+  try {
+    const r = await api('/api/admin/instagram/connect', {method:'POST'});
+    // A new tab, so the admin view and its session are still here afterwards.
+    window.open(r.url, '_blank', 'noopener');
+    $('igMsg').textContent = 'Finish in the tab that just opened, then press Refresh now.';
+  } catch(e){ $('igMsg').textContent = e.message; }
+};
+
+$('igRefresh').onclick = async () => {
+  const b = $('igRefresh'); b.disabled = true;
+  $('igMsg').textContent = 'Fetching\u2026';
+  try {
+    const r = await api('/api/admin/instagram/refresh', {method:'POST'});
+    $('igMsg').textContent = r.feed.ok
+      ? ('Got ' + r.feed.count + ' posts.' + (r.token.refreshed ? ' Token renewed.' : ''))
+      : ('Feed failed: ' + (r.feed.reason || 'unknown'));
+    loadInsta();
+  } catch(e){ $('igMsg').textContent = e.message; }
+  finally { b.disabled = false; }
+};
+
+$('igDrop').onclick = async () => {
+  if(!confirm('Disconnect Instagram? The feed comes off the gallery page until you connect again.')) return;
+  try { await api('/api/admin/instagram', {method:'DELETE'}); $('igMsg').textContent = 'Disconnected.'; loadInsta(); }
+  catch(e){ $('igMsg').textContent = e.message; }
+};
 
 /* ------------------------------------------------------------------ staff */
 

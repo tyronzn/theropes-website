@@ -234,6 +234,72 @@ indemnity signed for an under-18, which is kept until that rider turns 21.
 
 ---
 
+## 4. Instagram feed (optional)
+
+This one is optional — the gallery works without it, and nothing else on the
+site depends on it.
+
+**The API the project originally planned for no longer exists.** Meta shut the
+Instagram Basic Display API down on **4 December 2024** and did not replace it
+for consumer apps. What follows uses the *Instagram API with Instagram Login*,
+which has one hard requirement:
+
+> **@theropes.co must be a professional account** — Business or Creator. A
+> personal account cannot be read by any Instagram API at all. Switch it in the
+> Instagram app: Settings → Account type and tools → Switch to professional
+> account. It is free and nothing about the public profile changes.
+
+### Make the app
+
+1. Go to <https://developers.facebook.com/apps> and **Create app**.
+2. Use case: **Other** → type **Business**.
+3. In the app, add the product **Instagram** → *Set up*, and choose
+   **API setup with Instagram login**.
+4. Under **Business login settings**, set the **Redirect URI** to exactly:
+
+   ```
+   https://theropes.co.za/api/admin/instagram/callback
+   ```
+
+   The admin view's **Instagram** tab prints this same string — copy it from
+   there rather than typing it. A trailing slash or `http` instead of `https`
+   makes the callback fail with a mismatch error and nothing else.
+5. Note the **Instagram app ID** and **Instagram app secret** from that page.
+   These are *not* the Facebook app id and secret at the top of the dashboard;
+   taking the wrong pair is the usual mistake.
+
+### Set the two secrets
+
+```
+npx wrangler secret put IG_APP_ID
+npx wrangler secret put IG_APP_SECRET
+```
+
+These two do not rotate. The *access* token does — every 60 days — which is
+why it is kept in D1 and not as a secret: a Worker secret cannot be read back
+or updated from code.
+
+### Connect
+
+**/admin → Instagram → Connect Instagram.** A tab opens, Instagram asks you to
+allow it, and it comes back saying connected. Press **Refresh now** and the tab
+should show a post count. The feed then appears under *See it all on Instagram*
+on `/gallery`.
+
+While the app is in development mode only accounts listed as testers in the
+Meta app can be read, which is fine — it is your own account. You only need App
+Review if you ever want to read someone else's.
+
+### What runs by itself afterwards
+
+- The feed refreshes **hourly**, lazily: the first visitor after the hour
+  triggers it behind the response, so nobody waits on Instagram.
+- The token is renewed on the **daily 03:15 cron**, once it is over a day old
+  and within 10 days of expiry. Each renewal buys another 60 days.
+- If the token ever does lapse — the park goes quiet for two months — the
+  Instagram tab says so and **Connect** again fixes it. The gallery photos are
+  unaffected either way.
+
 ## Once all three are in
 
 Run a real booking end to end and watch it:

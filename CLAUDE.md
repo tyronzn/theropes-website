@@ -97,9 +97,10 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
    envelope goes out **per rider** (item 15), so `dob` and `emergency_contact`
    carry that rider's own values while `riders` stays the party size. No
    secrets are set, so `sendIndemnity` fails into the log today.
-5. **Gallery.** `public/gallery.html` links out to Instagram and holds the line
-   art. A live feed needs the Instagram Basic Display API (long-lived token,
-   refreshed ~every 60 days) — cache responses in KV, don't call it per request.
+5. ~~**Gallery**~~ — built; see items 19 (photos) and 20 (Instagram).
+   **The API this item used to name is dead.** Meta shut the Instagram Basic
+   Display API down on 4 December 2024 and left no consumer-app Instagram API
+   at all. Don't write anything against it.
 6. ~~**Admin view**~~ — built. `/admin`, served from `public/admin.html`,
    gated by the `ADMIN_PASSWORD` secret; handlers in `src/admin.js`. Approves
    and declines Home Towers guests, closes and re-opens days, and lists a day's
@@ -547,6 +548,49 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     Not done: no thumbnails, so the grid loads full-size images. Cloudflare
     Images would fix it and costs money; the 2000px cap is the cheap version
     of the same idea.
+
+20. **Instagram feed — built, needs a Meta app.** Added 2026-12-28.
+    `src/instagram.js`, `migration 008_settings.sql`, the admin view's
+    **Instagram** tab, and the grid under *See it all on Instagram* on
+    `/gallery`.
+
+    **It is not the API this project first planned for.** Basic Display was
+    shut down by Meta on 4 December 2024. This uses the *Instagram API with
+    Instagram Login*, whose hard requirement is that **@theropes.co is a
+    professional account** — Business or Creator. A personal account cannot
+    be read by any Instagram API. Endpoint version and field list are
+    constants at the top of the module.
+
+    **The token lives in D1, not in a secret, and that is the whole reason
+    `setting` exists.** It expires after 60 days and must be exchanged for a
+    fresh one; a Worker secret is write-only and cannot be read back or
+    updated from code, so a rotating credential cannot live there.
+    `IG_APP_ID` and `IG_APP_SECRET` do not rotate and stay secrets.
+
+    **KV was not added**, though item 5 once called for it. The cache is one
+    small JSON blob and the token had to be in D1 regardless, so a third
+    store would have bought nothing. One table holds both.
+
+    The OAuth callback `/api/admin/instagram/callback` sits **above** the
+    admin session gate: the browser coming back from Instagram carries no
+    admin cookie of its own. What guards it is a `state` nonce minted at
+    connect time and checked on return — tested, a forged state is refused.
+
+    Refresh happens in two places: the **feed hourly and lazily**, behind the
+    response via `ctx.waitUntil` so no visitor waits on Instagram, and the
+    **token on the daily 03:15 cron**, only once it is over a day old (Meta
+    refuses younger) and within 10 days of expiry. Both calls in `scheduled()`
+    are wrapped — a social feed must never be able to break the retention job.
+
+    **A failure never empties the page.** A stale cache is served when
+    Instagram errors, the feed block stays hidden when there is nothing to
+    show, and the "See it all on Instagram" CTA above it is unchanged. Tested
+    with a deliberately invalid token: Instagram answered `Invalid OAuth
+    access token`, the error was recorded for the admin tab, and the cached
+    posts still served.
+
+    Setup is `docs/going-live.md` §4. The Instagram tab prints the exact
+    redirect URI, which must match the Meta app character for character.
 
 ## Conventions
 
