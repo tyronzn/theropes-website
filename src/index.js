@@ -50,10 +50,23 @@ function isOpen(env, date) {
 
 /* ------------------------------------------------------------------ routes */
 
-async function getRates(env) {
-  const { results } = await env.DB
-    .prepare('SELECT id,label,cents,needs_approval FROM rate WHERE public=1 ORDER BY sort').all();
-  return json({ rates: results });
+/**
+ * The public booking page shows two prices. The Home Towers guest bands are
+ * real, bookable and still need group approval — they are simply not on the
+ * cards, and come back for anyone who arrives with ?group=home-towers.
+ *
+ * That link is not a security control and is not meant to be one: a Home
+ * Towers guest booking lands in `awaiting_approval` and is approved by a
+ * human in the group, so guessing the URL buys nothing but a declined
+ * booking and a refund. Internal member bands are never returned here.
+ */
+async function getRates(env, url) {
+  const group = (url?.searchParams.get('group') || '').toLowerCase();
+  const sql = group === 'home-towers'
+    ? 'SELECT id,label,cents,needs_approval,minors_only FROM rate WHERE public=1 ORDER BY listed DESC, sort'
+    : 'SELECT id,label,cents,needs_approval,minors_only FROM rate WHERE listed=1 ORDER BY sort';
+  const { results } = await env.DB.prepare(sql).all();
+  return json({ rates: results, group: group === 'home-towers' ? 'home-towers' : null });
 }
 
 async function getAvailability(env, url) {
@@ -113,12 +126,13 @@ async function createBooking(env, request) {
     });
   }
 
-  // The child rate is published as under-18 only (/legal#rates), and it is
+  // An under-18 rate is published as under-18 only (/legal#rates) and is
   // charged per rider, so it needs every rider on the booking to be under 18.
-  if (b.rateId === 'ht_child_guest') {
+  // Driven by the rate's own flag, so a new band is data, not another branch.
+  if (rate.minors_only) {
     const grown = people.find(p => !p.minor);
     if (grown) {
-      return json({ error: 'child rate is under 18 only', name: grown.name, adultAge: ADULT_AGE }, 400);
+      return json({ error: 'that rate is under 18 only', name: grown.name, adultAge: ADULT_AGE }, 400);
     }
   }
 
@@ -313,7 +327,7 @@ export default {
         if (p.startsWith('/api/admin/')) return await handleAdmin(env, request, url);
         if (p.startsWith('/api/account/') || p === '/api/me' || p.startsWith('/api/me/'))
           return await handleAccount(env, request, url);
-        if (p === '/api/rates' && request.method === 'GET') return await getRates(env);
+        if (p === '/api/rates' && request.method === 'GET') return await getRates(env, url);
         if (p === '/api/availability' && request.method === 'GET') return await getAvailability(env, url);
         if (p === '/api/bookings' && request.method === 'POST') return await createBooking(env, request);
         if (p === '/api/ticket' && request.method === 'GET') {

@@ -291,12 +291,14 @@ let SLOT_CAP = 4;
 
 /* Copy lives here; prices, labels and approval rules come from the API. */
 const BLURB = {
-  public:         'Anyone riding who is not a Home Towers member or guest.',
+  public:         'Anyone 18 or over. One hour on the cable.',
+  public_minor:   'Riders under 18. A parent or guardian must be at the park.',
   ht_adult_guest: "A Home Towers member's adult guest. Needs group approval.",
   ht_child_guest: "A Home Towers member's guest under 18. Needs group approval."
 };
 const SHORT = {
   public:         'General Public',
+  public_minor:   'Under 18',
   ht_adult_guest: 'HT Adult Guest',
   ht_child_guest: 'HT Guest Child (under 18)'
 };
@@ -331,13 +333,17 @@ const optWrap = document.getElementById('sessionOpts');
 async function loadRates(){
   optWrap.innerHTML = '<p class="empty">Loading rates…</p>';
   try {
-    const { rates } = await api('/api/rates');
+    // A Home Towers member arrives on /book?group=home-towers and gets their
+    // guest bands back. Everyone else sees the two public prices.
+    const group = new URLSearchParams(location.search).get('group') || '';
+    const { rates } = await api('/api/rates' + (group ? '?group=' + encodeURIComponent(group) : ''));
     RATES = rates.map(r => ({
       id: r.id,
       nm: SHORT[r.id] || r.label,
       ds: BLURB[r.id] || '',
       pr: r.cents / 100,
-      ht: !!r.needs_approval
+      ht: !!r.needs_approval,
+      minorsOnly: !!r.minors_only
     }));
     optWrap.innerHTML = RATES.map(r => `
       <button class="opt" data-rid="${r.id}">

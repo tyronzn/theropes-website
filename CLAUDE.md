@@ -40,8 +40,9 @@ logo file. They are exact; don't "improve" them.
 - **4 riders per one-hour slot.** Capacity is enforced in the `Slot` Durable
   Object, not in D1 — two simultaneous checkouts on the last seat must not both
   succeed.
-- Public rates: General Public R250, Home Towers Adult Guest R200, Home Towers
-  Guest Child R150. Board rental R50, non-rider day pass R50.
+- Public rates: **General Public R250** (18 and over) and **Under 18 R150**.
+  Board rental R50, non-rider day pass R50. Those two are the only bands on
+  the public booking page, settled by Tyron 2026-12-28.
 - **Home Towers member rates are internal only.** They live in `rate` with
   `public=0` and must not reach any customer-facing surface — not the rate
   cards, not a customer's own booking on `/account`, not the rider side of the
@@ -690,6 +691,42 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     `email` earns its place because Resend is wired and an invite could be
     emailed rather than copied by hand. **`phone` does nothing functional**
     — it is a roster note. Neither authenticates anyone.
+
+25. **Two prices on the booking page; Home Towers behind a link.** Settled
+    2026-12-28. `migration 011_rate_listing.sql`.
+
+    `public` was doing two jobs: *this label may be shown to a customer* and
+    *this appears on the public rate cards*. Hiding the Home Towers guest
+    bands by setting `public=0` would have been wrong — item 13's swap would
+    then have shown a guest "Member session" on their own booking, which is
+    not what they are. So `listed` was added and the two meanings split:
+
+    | | `public` | `listed` |
+    |---|---|---|
+    | General Public R250, Under 18 R150 | 1 | 1 |
+    | Home Towers guest bands | 1 | 0 |
+    | member bands | 0 | 0 |
+
+    `minors_only` replaces a hardcoded `rateId === 'ht_child_guest'` check in
+    `createBooking`, so the new under-18 band needed no second branch. Tested:
+    an adult on R150 is refused and named, a mixed party is refused and names
+    the adult, and a genuine under-18 books at R150 with `minor=1` on both
+    the booking and the rider row.
+
+    **Nothing about Home Towers was unwound.** The bands, `needs_approval`,
+    `awaiting_approval`, the Approvals tab, `/approve` and `/pending`, and
+    the clause on `/legal` all stand. A member reaches their rates at
+    **`/book?group=home-towers`**, which `getRates` honours.
+
+    That link is **not a security control and must not be treated as one**:
+    a guest booking lands in `awaiting_approval` and a human approves it in
+    the group, so guessing the URL buys a declined booking and a refund.
+    Internal member bands are never returned by `getRates` on any path.
+
+    Rate copy is **not shared** — the price appears on `index.html`,
+    `rates.html`, `legal.html` §rates and §minors, and `book.html`'s own
+    `SHORT`/`BLURB` maps. All were updated together; `/legal` still names
+    R200/R150 because the guest policy still applies.
 
 ## Conventions
 
