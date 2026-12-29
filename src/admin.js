@@ -26,6 +26,7 @@ import { assess } from './retention.js';
 import { decideBooking, cancelBooking } from './bookingops.js';
 import { createInvite, registerWebhook, webhookStatus } from './telegram.js';
 import { listGallery, uploadPhoto, deletePhoto, movePhoto, updatePhoto } from './gallery.js';
+import { recordPaperSignature } from './signing.js';
 import { connectUrl as igConnect, callback as igCallback, status as igStatus,
          disconnect as igDisconnect, refreshToken as igRefreshToken,
          refreshFeed as igRefreshFeed } from './instagram.js';
@@ -452,9 +453,12 @@ async function day(env, url) {
   if (bookings.length) {
     const marks = bookings.map(() => '?').join(',');
     const { results: people } = await env.DB.prepare(
-      `SELECT booking_id,position,name,dob,minor,indemnity_status,marketing_consent
-         FROM rider WHERE booking_id IN (${marks})
-        ORDER BY booking_id,position`).bind(...bookings.map(b => b.id)).all();
+      `SELECT r.id,r.booking_id,r.position,r.name,r.dob,r.minor,r.indemnity_status,
+              r.marketing_consent,r.checked_in_at,
+              (SELECT s.medium FROM signature s
+                WHERE s.rider_id = r.id AND s.role = 'participant') AS sig_medium
+         FROM rider r WHERE r.booking_id IN (${marks})
+        ORDER BY r.booking_id,r.position`).bind(...bookings.map(b => b.id)).all();
     const byBooking = new Map();
     for (const r of people) {
       if (!byBooking.has(r.booking_id)) byBooking.set(r.booking_id, []);
@@ -687,6 +691,12 @@ export async function handleAdmin(env, request, url) {
   const drop = p.match(/^\/api\/admin\/admins\/([^/]+)$/);
   if (drop && m === 'DELETE') return deleteAdmin(env, drop[1], actor);
   if (p === '/api/admin/day' && m === 'GET') return day(env, url);
+
+  // Recording a form signed on paper. It lives in src/signing.js with the
+  // electronic path, so there is still exactly one place that knows how to
+  // write a signature row and roll a rider up to signed.
+  const paper = p.match(/^\/api\/admin\/riders\/([\w-]+)\/paper-waiver$/);
+  if (paper && m === 'POST') return recordPaperSignature(env, request, paper[1], actor);
   if (p === '/api/admin/pending' && m === 'GET') return pending(env);
   if (p === '/api/admin/bookings' && m === 'GET') return bookings(env, url);
   if (p === '/api/admin/retention' && m === 'GET') return json(await assess(env));

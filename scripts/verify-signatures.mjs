@@ -23,12 +23,25 @@ import { execFileSync } from 'node:child_process';
 
 const sha256 = s => createHash('sha256').update(s, 'utf8').digest('hex');
 
-// Must match rowHash() in src/signing.js exactly, field order included.
-const recompute = r => sha256([
-  r.id, r.rider_id, r.booking_id, r.role, r.signer_name, r.relationship || '',
-  sha256(r.signature_svg), r.waiver_version, r.waiver_hash, r.declaration,
-  String(r.acknowledged), r.signed_at, r.ip || '', r.user_agent || '',
-].join('\u001f'));
+// Must match rowHash() in src/signing.js exactly, field order and version
+// switch included. Each row says which layout it was written with: columns
+// are appended as the record grows, never reordered, so a signature taken
+// years before a schema change still recomputes to the hash it was stored
+// with. Add a column, append it under a new version here and there.
+//
+//   v1  the original fourteen fields
+//   v2  adds medium, recorded_by, paper_ref (a form signed on paper)
+const recompute = r => {
+  const fields = [
+    r.id, r.rider_id, r.booking_id, r.role, r.signer_name, r.relationship || '',
+    sha256(r.signature_svg ?? ''), r.waiver_version, r.waiver_hash, r.declaration,
+    String(r.acknowledged), r.signed_at, r.ip || '', r.user_agent || '',
+  ];
+  if (Number(r.hash_version || 1) >= 2) {
+    fields.push(r.medium || 'electronic', r.recorded_by || '', r.paper_ref || '');
+  }
+  return sha256(fields.join('\u001f'));
+};
 
 const args = process.argv.slice(2);
 const remote = args.includes('--remote');
@@ -54,12 +67,21 @@ for (const r of rows) {
   const got = recompute(r);
   const ok = got === r.row_hash;
   if (!ok) bad++;
+  // The medium is printed because the two are not the same evidence: a paper
+  // row rests on the named staff member who filed the sheet, and anyone
+  // reading this years later needs to know which they are holding.
+  const how = r.medium === 'paper' ? `PAPER, filed by ${r.recorded_by || '?'}` : 'signed on device';
   console.log(
     `${ok ? 'ok  ' : 'FAIL'}  ${r.booking_id}  ${r.role.padEnd(11)} ${String(r.signer_name).padEnd(22)}`
-    + `  ${String(r.signed_at).slice(0, 19)}  waiver ${r.waiver_version}`);
+    + `  ${String(r.signed_at).slice(0, 19)}  waiver ${r.waiver_version}  ${how}`);
+  if (r.medium === 'paper' && r.paper_ref) console.log(`        sheet filed: ${r.paper_ref}`);
   if (!ok) console.log(`        stored     ${r.row_hash}\n        recomputed ${got}`);
 }
 
+const paper = rows.filter(r => r.medium === 'paper').length;
 console.log(`\n${rows.length} signature(s), ${bad} failed.`);
+if (paper) console.log(
+  `${paper} of them were signed on paper. The mark itself is on those sheets, not here — `
+  + 'this record is a named staff attestation that the sheet exists and was seen.');
 if (bad) console.log('A failure means the row changed after it was signed. Treat it as a tampered record.');
 process.exit(bad ? 1 : 0);

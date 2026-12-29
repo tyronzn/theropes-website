@@ -74,7 +74,7 @@ src/waiver.js    reads and hashes the clause text from public/waiver.html
 src/email.js     Resend
 schema.sql       D1 tables and seed rates
 migrations/      002 accounts, 003 telegram, 004 riders, 005 check-in,
-                 ... 012 signatures, 013 notice, 014 marketing
+                 ... 012 signatures, 013 notice, 014 marketing, 015 paper
 src/checkin.js   check-in: tokens, QR, and the one place that says yes or no
 ```
 
@@ -110,7 +110,8 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
 
    `docs/the-ropes-waiver.pdf` survives as the **paper fallback** only, still
    printed from `public/waiver.html` (item 27). A form signed on paper does
-   not reach the `signature` table by itself.
+   not reach the `signature` table by itself — staff record it from the day
+   sheet, which is item 33.
 
 5. ~~**Gallery**~~ — built; see items 19 (photos) and 20 (Instagram).
    **The API this item used to name is dead.** Meta shut the Instagram Basic
@@ -1009,6 +1010,69 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     paper form had **nothing to make that choice with**. It now has a Yes/No
     tick, with both boxes blank meaning nobody asked — the `NULL` state, not
     a no. See item 27.
+
+33. **A form signed on paper can be recorded now.** 2026-12-29. Migration
+    `015_paper_waiver.sql`, `recordPaperSignature` in `src/signing.js`,
+    `POST /api/admin/riders/:id/paper-waiver`, and a *Paper form* button on
+    every unsigned rider in the admin day sheet.
+
+    The paper fallback (item 4) reached nothing. A rider could complete the
+    printed form and still be refused at the water, because
+    `rider.indemnity_status` stayed unsigned and `judge()` is right to refuse
+    what it cannot see. Staff had no way to tell it otherwise. **`judge()` is
+    unchanged** — it reads `indemnity_status` and nothing else, so the fix was
+    to give that field a second honest route, not to add a case to the gate.
+
+    **It writes a real `signature` row, not a flag.** Retention, the R2
+    archive, `scripts/verify-signatures.mjs` and any future "what evidence do
+    we hold" query all already point at that table; a separate `paper_waiver`
+    table would have dropped silently out of all four.
+
+    **But it is not the same evidence, and nothing pretends it is.**
+    `medium='paper'`, `recorded_by` names the admin who saw the sheet, and
+    `paper_ref` says where it was filed. `signature_svg` is **empty** — that
+    column holds the drawn mark and for paper there isn't one in the database.
+    The day sheet tags the rider *on paper*, the verifier prints `PAPER, filed
+    by <name>`, and the event log says `waiver_recorded_on_paper`, never
+    `waiver_signed`.
+
+    **`hash_version` is the interesting part.** `row_hash` is recomputed years
+    later by a script that must not need the Worker. Appending the three new
+    columns to the hash input unconditionally would have silently changed the
+    hash of every row already written, and the verifier would have reported
+    the whole table as tampered with — the one thing it exists to detect.
+    So rows carry their layout version: **v1** is the original fourteen
+    fields, **v2** appends `medium`, `recorded_by`, `paper_ref`. Columns are
+    appended, never reordered. Tested by writing a row exactly as the old code
+    would have, before the migration's defaults: it still verifies, beside v2
+    paper and v2 electronic rows. `src/signing.js` and the verifier each
+    implement this separately and **must match, version switch included**.
+
+    **It fails closed on the version**, which is what made item 27's printed
+    version line load-bearing rather than decorative. A sheet from an old
+    stack is refused and named: we hold the text of the current wording and
+    can hash it, we do not hold an old printing's, and filing one under
+    today's hash would put a signature against words the signer never saw.
+    The field is deliberately **not** pre-filled — the point is that somebody
+    reads it off the foot of the sheet in their hand.
+
+    A rider who already has a signature is refused too, by the same unique
+    index on `(rider_id, role)` that stops a replay. Nothing is overwritten.
+
+    The sheet's photographs tick is recorded, with blank left as `NULL` — the
+    three states of item 32 survive the paper route intact.
+
+    **Retention cuts the other way here**, and the report now says so:
+    purging a paper record destroys the park's index of a sheet that is still
+    sitting in a folder holding the rider's personal information. The note
+    says to pull and destroy the sheets too.
+
+    Tested end to end: the gate refused both riders, the sheets were recorded,
+    the gate let both in; a stale version, a missing version, a short name, a
+    minor with no guardian block, an unknown rider and a replay were all
+    refused with **nothing written and the riders left unsigned**; tampering
+    with `medium` or `recorded_by` is caught by the verifier and restoring the
+    value clears it; and the electronic path still signs, now at v2.
 
 ## Conventions
 

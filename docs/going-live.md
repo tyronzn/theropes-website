@@ -203,8 +203,31 @@ is worse than no backup.
 `docs/the-ropes-waiver.pdf` is still `public/waiver.html` printed, and the
 print-only panel at the foot of that page is still a signable form. Use it for
 a flat battery or a walk-up. **A form signed on paper does not reach the
-signature table by itself** — staff have to record it, and until they do the
-check-in gate will refuse that rider.
+signature table by itself** — and until it does, the check-in gate refuses
+that rider, which is the gate working, not a bug.
+
+Staff record it from the **day sheet**: the rider's line carries a *Paper
+form* button, which asks for the name as signed, the guardian for an under-18,
+the version printed on the sheet, where it was filed, and the photographs
+tick. It writes a real signature row — not a flag — so the record is retained,
+archived and verified like any other, and the rider goes to *signed* and can
+be checked in.
+
+Two things it will refuse, both on purpose:
+
+- **A sheet from an old printing.** The version typed in must match the
+  current form. We hold the text of today's wording and can hash it; we do not
+  hold the text of an old printing, and filing one under today's hash would
+  put a signature against words the signer never saw. Reprint the stack.
+- **A rider who already has a signature**, however it was taken. Nothing is
+  overwritten; the record is append-only.
+
+It is recorded as `medium = 'paper'` against the name of the staff member who
+filed it, everywhere it is shown — the day sheet, the verifier, the event log.
+A paper record is a named person attesting that they saw a signed sheet, which
+is weaker than a mark drawn on the rider's own device, and nothing in this
+project pretends otherwise. **Keep the sheets.** They are the signature; the
+row only says where to find them.
 
 The printed panel carries the **form version**, read from the same
 `<meta name="waiver-version">` that `src/waiver.js` hashes, so a sheet signed

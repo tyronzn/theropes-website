@@ -14,6 +14,10 @@
     .rdr-n{width:18px;text-align:center;color:var(--blush-2);font-weight:700}
     .rdr-name{color:var(--blush)}
     .rdr-name i{color:var(--mute);font-size:.78rem;font-style:normal}
+    .rdr-act{margin-left:auto}
+    .paper{border:1px solid var(--hair);border-radius:var(--r-sm);padding:10px 12px;margin:6px 0 10px}
+    .paper .note{color:var(--mute);font-size:.78rem;line-height:1.5;margin:0 0 8px}
+    .paper .row{align-items:flex-end;gap:10px}
     .rider-none{color:var(--mute);font-style:italic}
 /* Brand tokens are the site's, sampled from the signage. Monochrome only —
    state is carried by weight, rule and opacity, never by a second colour. */
@@ -454,6 +458,33 @@ async function loadDay(){
     } else {
       const byHour = {};
       d.bookings.forEach(b => (byHour[b.slot_hour] = byHour[b.slot_hour] || []).push(b));
+      /* Recording a form that was signed on paper. The version is deliberately
+         NOT pre-filled: the whole point is that somebody reads it off the foot
+         of the sheet in their hand. A stale stack is refused by the server,
+         which then says what the current version is. */
+      const paperPanel = r => '<div class="paper hide" data-paper-for="' + esc(r.id) + '">'
+        + '<p class="note">Only for a form signed on paper. The sheet is the signature &mdash; '
+        + 'this records that you saw it, under your name. File the sheet.</p>'
+        + '<div class="row">'
+          + '<div style="flex:1.2;min-width:170px"><div class="lbl">Name as signed</div>'
+            + '<input type="text" data-f="name" value="' + esc(r.name) + '"></div>'
+          + (r.minor
+              ? '<div style="flex:1.2;min-width:170px"><div class="lbl">Guardian who signed</div>'
+                + '<input type="text" data-f="gname" placeholder="full name"></div>'
+                + '<div style="flex:.9;min-width:130px"><div class="lbl">Relationship</div>'
+                + '<input type="text" data-f="grel" placeholder="mother"></div>'
+              : '')
+          + '<div style="flex:.9;min-width:150px"><div class="lbl">Form version on the sheet</div>'
+            + '<input type="text" data-f="ver" placeholder="at the foot of the last page" '
+            + 'autocapitalize="off" spellcheck="false"></div>'
+          + '<div style="flex:1;min-width:150px"><div class="lbl">Where you filed it</div>'
+            + '<input type="text" data-f="ref" placeholder="optional"></div>'
+          + '<div style="flex:.8;min-width:130px"><div class="lbl">Photos tick</div>'
+            + '<select data-f="mk"><option value="">Not ticked</option>'
+            + '<option value="yes">Yes</option><option value="no">No</option></select></div>'
+          + '<div><button class="btn sm" data-paper-save="' + esc(r.id) + '"><span>Record it</span></button></div>'
+        + '</div></div>';
+
       /* Every rider by name, and whether that rider has signed. A booking for
          four with one signature is the case this is here to make obvious. */
       const riderLines = b => {
@@ -469,10 +500,23 @@ async function loadDay(){
           // both mean do not post their photo, so neither gets the tag.
           const photo = r.marketing_consent === 1
             ? '<span class="tag">photos ok</span>' : '';
+          /* A paper record is a named staff attestation that a signed sheet
+             exists, not a mark drawn on the rider's own device. The day sheet
+             says which, because the person at the gate is the one who would
+             have to go and find the sheet. */
+          const onPaper = st === 'signed' && r.sig_medium === 'paper'
+            ? '<span class="tag">on paper</span>' : '';
+          /* The paper form is the fallback for a flat battery or a walk-up.
+             Without this button a rider holding a completed form is refused
+             at the water and staff can do nothing about it. */
+          const act = st === 'signed' ? ''
+            : '<button class="btn ghost sm rdr-act" data-paper="' + esc(r.id) + '"><span>Paper form</span></button>';
           return '<div class="rdr"><span class="rdr-n">' + r.position + '</span>'
             + '<span class="rdr-name">' + esc(r.name) + (r.minor ? ' <i>under 18</i>' : '') + '</span>'
-            + photo
-            + '<span class="tag ' + cls + '">' + label + '</span></div>';
+            + photo + onPaper
+            + '<span class="tag ' + cls + '">' + label + '</span>'
+            + act + '</div>'
+            + (st === 'signed' ? '' : paperPanel(r));
         }).join('') + '</div>';
       };
 
@@ -617,6 +661,45 @@ $('abClear').onclick = () => {
   $('abQ').value = ''; $('abFrom').value = ''; $('abTo').value = ''; abStatus = '';
   loadAll(true);
 };
+/* Recording a paper form. Deliberately in the day sheet and nowhere else:
+   it belongs at the gate, beside the rider it is about, in front of the
+   person who is holding the sheet. */
+$('dayBody').addEventListener('click', async e => {
+  const open = e.target.closest('[data-paper]');
+  if(open){
+    document.querySelector('[data-paper-for="' + CSS.escape(open.dataset.paper) + '"]')
+      .classList.toggle('hide');
+    return;
+  }
+  const save = e.target.closest('[data-paper-save]');
+  if(!save) return;
+  const id = save.dataset.paperSave;
+  const panel = document.querySelector('[data-paper-for="' + CSS.escape(id) + '"]');
+  const val = f => { const el = panel.querySelector('[data-f="' + f + '"]'); return el ? el.value.trim() : ''; };
+  const mk = val('mk');
+  const body = {
+    waiverVersion: val('ver'),
+    paperRef: val('ref'),
+    participant: { name: val('name') },
+    // Blank stays blank. "Nobody ticked it" is not an answer, and sending
+    // false here would record a decision the rider never made.
+    marketing: mk === 'yes' ? true : mk === 'no' ? false : null,
+  };
+  if(panel.querySelector('[data-f="gname"]')){
+    body.guardian = { name: val('gname'), relationship: val('grel') };
+  }
+  save.disabled = true;
+  try {
+    const r = await api('/api/admin/riders/' + encodeURIComponent(id) + '/paper-waiver',
+                        { method:'POST', body: JSON.stringify(body) });
+    // The one neutral notice box this page has; it carries warnings as well
+    // as errors already. 'File the sheet' is the part staff must act on.
+    flag($('err'), r.rider + ' recorded as signed on paper. File the sheet.');
+    await loadDay();
+  } catch(err){ flag($('err'), err.message); }
+  finally { save.disabled = false; }
+});
+
 $('abChips').addEventListener('click', e => {
   const c = e.target.closest('.chip'); if(!c) return;
   abStatus = c.dataset.st;

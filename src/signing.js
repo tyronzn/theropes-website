@@ -54,17 +54,94 @@ const sigsFor = (env, riderId) => env.DB.prepare(
      FROM signature WHERE rider_id = ? ORDER BY signed_at`).bind(riderId).all();
 
 /**
+ * The version of the hash layout written by this code today. Rows carry their
+ * own, so a row written years ago still verifies against the layout it used.
+ */
+const HASH_VERSION = 2;
+
+/**
  * The hash stored on the row. Covers every column a dispute would turn on,
  * in a fixed order so it can be recomputed years later. signature_svg is
  * folded in by its own digest rather than inline, so recomputing does not
  * mean re-serialising tens of kilobytes of path data.
+ *
+ * Columns are APPENDED, never reordered or inserted, and the row says which
+ * layout it used. Hashing the paper columns into every row unconditionally
+ * would have changed the hash of every signature already taken, and the
+ * verifier would have called the whole table tampered with.
+ *
+ * scripts/verify-signatures.mjs reimplements this and must match it exactly,
+ * version switch included. It deliberately does not import from here: in a
+ * claim years from now the Worker may be long gone.
  */
 async function rowHash(r, svgHash) {
-  return sha256Hex([
+  const fields = [
     r.id, r.rider_id, r.booking_id, r.role, r.signer_name, r.relationship || '',
     svgHash, r.waiver_version, r.waiver_hash, r.declaration,
     String(r.acknowledged), r.signed_at, r.ip || '', r.user_agent || '',
-  ].join('\u001f'));
+  ];
+  if (Number(r.hash_version || 1) >= 2) {
+    fields.push(r.medium || 'electronic', r.recorded_by || '', r.paper_ref || '');
+  }
+  return sha256Hex(fields.join('\u001f'));
+}
+
+/**
+ * Write signature rows, skipping any role this rider already has.
+ *
+ * The unique index on (rider_id, role) is the guard, not a check-then-insert:
+ * a second tab, a double tap, a replayed request or two staff recording the
+ * same sheet land here rather than writing a duplicate record. Returns only
+ * the rows that genuinely went in, which is what every caller must key its
+ * logging and its side effects on.
+ */
+async function insertSignatures(env, rows) {
+  const written = [];
+  for (const row of rows) {
+    row.row_hash = await rowHash(row, await sha256Hex(row.signature_svg));
+    try {
+      await env.DB.prepare(
+        `INSERT INTO signature
+           (id,rider_id,booking_id,role,signer_name,relationship,signature_svg,
+            waiver_version,waiver_hash,declaration,acknowledged,signed_at,ip,
+            user_agent,row_hash,medium,recorded_by,paper_ref,hash_version)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .bind(row.id, row.rider_id, row.booking_id, row.role, row.signer_name,
+              row.relationship, row.signature_svg, row.waiver_version, row.waiver_hash,
+              row.declaration, row.acknowledged, row.signed_at, row.ip,
+              row.user_agent, row.row_hash, row.medium, row.recorded_by,
+              row.paper_ref, row.hash_version).run();
+    } catch (e) {
+      if (String(e).includes('UNIQUE')) continue;
+      throw e;
+    }
+    written.push(row);
+    await archive(env, row);
+  }
+  return written;
+}
+
+/**
+ * A rider is signed once every role they need has a row, however it got
+ * there; the booking once every rider on it is. This is what the check-in
+ * gate reads, so it is the only thing that actually opens the water.
+ */
+async function rollUp(env, r, roles) {
+  const have = (await sigsFor(env, r.id)).results || [];
+  const complete = roles.every(role => have.some(s => s.role === role));
+  if (!complete) return false;
+
+  await env.DB.prepare('UPDATE rider SET indemnity_status=?,updated_at=? WHERE id=?')
+    .bind('signed', now(), r.id).run();
+
+  const outstanding = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM rider WHERE booking_id=? AND indemnity_status<>'signed'`)
+    .bind(r.booking_id).first();
+  if (!outstanding?.n) {
+    await env.DB.prepare('UPDATE booking SET indemnity_status=?,updated_at=? WHERE id=?')
+      .bind('signed', now(), r.booking_id).run();
+  }
+  return true;
 }
 
 /** What the signing page needs to render itself. */
@@ -166,51 +243,15 @@ export async function submitSignature(env, request, token) {
       signed_at: now(),
       ip: request.headers.get('cf-connecting-ip'),
       user_agent: (request.headers.get('user-agent') || '').slice(0, 400),
+      medium: 'electronic',
+      recorded_by: null,
+      paper_ref: null,
+      hash_version: HASH_VERSION,
     });
   }
 
-  const written = [];
-  for (const row of rows) {
-    row.row_hash = await rowHash(row, await sha256Hex(row.signature_svg));
-    try {
-      await env.DB.prepare(
-        `INSERT INTO signature
-           (id,rider_id,booking_id,role,signer_name,relationship,signature_svg,
-            waiver_version,waiver_hash,declaration,acknowledged,signed_at,ip,
-            user_agent,row_hash)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .bind(row.id, row.rider_id, row.booking_id, row.role, row.signer_name,
-              row.relationship, row.signature_svg, row.waiver_version, row.waiver_hash,
-              row.declaration, row.acknowledged, row.signed_at, row.ip,
-              row.user_agent, row.row_hash).run();
-    } catch (e) {
-      // The unique index on (rider_id, role) is the guard: a second tab, a
-      // double tap or a replayed request lands here rather than writing a
-      // duplicate record.
-      if (String(e).includes('UNIQUE')) continue;
-      throw e;
-    }
-    written.push(row);
-    await archive(env, row);
-  }
-
-  // Signed once every role this rider needs has a row.
-  const have = (await sigsFor(env, r.id)).results || [];
-  const complete = wanted.every(w => have.some(s => s.role === w.role));
-
-  if (complete) {
-    await env.DB.prepare('UPDATE rider SET indemnity_status=?,updated_at=? WHERE id=?')
-      .bind('signed', now(), r.id).run();
-
-    // The booking counts as signed only once every rider on it has.
-    const outstanding = await env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM rider WHERE booking_id=? AND indemnity_status<>'signed'`)
-      .bind(r.booking_id).first();
-    if (!outstanding?.n) {
-      await env.DB.prepare('UPDATE booking SET indemnity_status=?,updated_at=? WHERE id=?')
-        .bind('signed', now(), r.booking_id).run();
-    }
-  }
+  const written = await insertSignatures(env, rows);
+  const complete = await rollUp(env, r, wanted.map(w => w.role));
 
   // Marketing consent, recorded only when this submission genuinely wrote a
   // signature — a replay must not be able to flip somebody's answer. It goes
@@ -272,6 +313,151 @@ export async function setMarketing(env, request, token) {
   });
 
   return json({ ok: true, marketing: body.marketing });
+}
+
+/** A rider plus the booking context the paper path needs. By id, not token:
+ *  staff reach this from the day sheet, never from a rider's own link. */
+const riderById = (env, id) => env.DB.prepare(
+  `SELECT r.id, r.booking_id, r.position, r.name, r.dob, r.minor,
+          r.indemnity_status, r.checked_in_at,
+          b.status AS booking_status, b.slot_date, b.slot_hour
+     FROM rider r JOIN booking b ON b.id = r.booking_id
+    WHERE r.id = ?`).bind(id).first();
+
+/**
+ * Record a form that was signed on paper.
+ *
+ * The paper form (docs/the-ropes-waiver.pdf, printed from /waiver) exists for
+ * a flat battery or a walk-up. Until this, signing one reached nothing: the
+ * rider's indemnity_status stayed unsigned and the check-in gate turned them
+ * away at the water holding a completed form. The gate is right to refuse
+ * what it cannot see; the fix is to let a named staff member tell it.
+ *
+ * Three things keep this from becoming a way to wave people through:
+ *
+ *   - It writes a real signature row, so the record is as discoverable,
+ *     retained, archived and verifiable as any other. It is not a flag.
+ *   - medium='paper' and recorded_by are on the row and in the hash. The
+ *     evidence here is a named person attesting they saw a signed sheet,
+ *     which is weaker than a mark drawn on the rider's own device, and the
+ *     record says so rather than flattening the two together.
+ *   - It fails closed on the version. The printed form carries its version
+ *     (item 27), and a sheet from an old stack is refused with instructions
+ *     rather than filed under today's wording. Recording the wrong version
+ *     is worse than recording nothing: it puts a hash against words the
+ *     signer never saw.
+ */
+export async function recordPaperSignature(env, request, riderId, actor) {
+  const r = await riderById(env, riderId);
+  if (!r) return json({ error: 'not found' }, 404);
+
+  if (['cancelled', 'expired'].includes(r.booking_status)) {
+    return json({ error: `That booking is ${r.booking_status}. Nothing to record.` }, 409);
+  }
+
+  let doc;
+  try {
+    doc = await waiverDoc(env);
+  } catch (e) {
+    await log(env, r.booking_id, 'waiver_unreadable', { message: String(e) });
+    return json({ error: 'The waiver could not be read. Nothing was recorded.' }, 503);
+  }
+
+  const body = await request.json().catch(() => null);
+  if (!body) return json({ error: 'bad request' }, 400);
+
+  // The version printed on the sheet in the staff member's hand. Refused on a
+  // mismatch: we hold the text of the current wording and can hash it, and we
+  // do not hold the text of an older printing, so filing one under today's
+  // hash would be a quiet lie in the one record meant to prevent them.
+  const stated = clean(body.waiverVersion, 40);
+  if (!stated) return json({ error: 'Enter the form version printed on the sheet.' }, 400);
+  if (stated !== doc.version) {
+    return json({
+      error: `That sheet is version ${stated}; the current form is ${doc.version}. `
+           + 'It is an old printing. Have them sign a current form, and reprint the stack.',
+      code: 'stale_form', current: doc.version,
+    }, 409);
+  }
+
+  const wanted = [{ role: 'participant', given: body.participant }];
+  if (r.minor) wanted.push({ role: 'guardian', given: body.guardian });
+
+  const paperRef = clean(body.paperRef, 120) || null;
+
+  const rows = [];
+  for (const { role, given } of wanted) {
+    const who = role === 'guardian' ? 'parent or guardian' : 'participant';
+    if (!given) return json({ error: `The ${who} section is missing.` }, 400);
+
+    const name = clean(given.name, MAX_NAME);
+    if (name.length < 3) return json({ error: `Enter the ${who}'s name as signed.` }, 400);
+
+    const relationship = role === 'guardian' ? clean(given.relationship, 60) : null;
+    if (role === 'guardian' && relationship.length < 3) {
+      return json({ error: 'Enter how the guardian is related to the rider.' }, 400);
+    }
+
+    rows.push({
+      id: crypto.randomUUID(),
+      rider_id: r.id,
+      booking_id: r.booking_id,
+      role,
+      signer_name: name,
+      relationship,
+      // The drawn mark is on the sheet. This column holds the mark, and for a
+      // paper record there is not one in the database — so it is empty rather
+      // than filled with something that would read as a signature.
+      signature_svg: '',
+      waiver_version: doc.version,
+      waiver_hash: doc.hash,
+      declaration: DECLARATIONS[role],
+      // The whole form, risk notice included, was physically in their hands:
+      // that is what s49 asks for, and it is the one thing paper does better.
+      acknowledged: 1,
+      signed_at: now(),
+      ip: null,
+      user_agent: null,
+      medium: 'paper',
+      recorded_by: actor.username,
+      paper_ref: paperRef,
+      hash_version: HASH_VERSION,
+    });
+  }
+
+  const written = await insertSignatures(env, rows);
+  if (!written.length) {
+    return json({
+      error: `${r.name} already has a signature on file. Nothing was changed.`,
+      code: 'already_signed',
+    }, 409);
+  }
+
+  const complete = await rollUp(env, r, wanted.map(w => w.role));
+
+  // The sheet now carries a Yes/No tick. Blank means nobody asked, which is
+  // the NULL a rider row starts with and is not an answer — so only an
+  // explicit boolean is written.
+  if (typeof body.marketing === 'boolean') {
+    await env.DB.prepare(
+      `UPDATE rider SET marketing_consent=?,marketing_consent_at=?,marketing_consent_by=?,updated_at=?
+        WHERE id=?`)
+      .bind(body.marketing ? 1 : 0, now(), r.minor ? 'guardian' : 'participant', now(), r.id)
+      .run();
+  }
+
+  await log(env, r.booking_id, 'waiver_recorded_on_paper', {
+    rider: r.name, position: r.position,
+    roles: written.map(x => x.role),
+    waiverVersion: doc.version, waiverHash: doc.hash,
+    rowHashes: written.map(x => x.row_hash),
+    paperRef, by: actor.username,
+  });
+
+  return json({
+    ok: true, signed: complete, rider: r.name,
+    recorded: written.length, roles: written.map(x => x.role),
+  });
 }
 
 /**

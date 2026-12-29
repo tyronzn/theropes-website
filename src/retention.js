@@ -100,13 +100,15 @@ export async function assess(env) {
   // purge really does remove them — there is no copy in someone else's
   // console to chase. The archive bucket is the one place that outlives this,
   // and the note below says so when it holds anything due.
-  let signatures = 0;
+  let signatures = 0, paperSignatures = 0;
   if (due.length) {
     const marks2 = due.map(() => '?').join(',');
     const r = await env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM signature WHERE booking_id IN (${marks2})`)
+      `SELECT COUNT(*) AS n, SUM(medium = 'paper') AS paper
+         FROM signature WHERE booking_id IN (${marks2})`)
       .bind(...due.map(b => b.id)).first();
     signatures = r?.n || 0;
+    paperSignatures = r?.paper || 0;
   }
 
   // IP addresses sit in the login-failure log. The published policy covers
@@ -122,10 +124,17 @@ export async function assess(env) {
     minorUntilAge: MINOR_UNTIL_AGE,
     due,
     held,
-    counts: { due: due.length, held: held.length, eventLog: logRows, signatures },
+    counts: { due: due.length, held: held.length, eventLog: logRows, signatures, paperSignatures },
     notes: [
       signatures
         ? `${signatures} signed ${signatures === 1 ? 'waiver goes' : 'waivers go'} with ${due.length === 1 ? 'this booking' : 'these bookings'}. These are the park's own evidence in a claim, and once purged they are gone from D1. Any copy in the waiver archive bucket has to be removed there separately.`
+        : null,
+      // A paper record cuts the other way from every other row here. Deleting
+      // it destroys the park's index of the sheet while the sheet itself sits
+      // in a folder, still holding the rider's personal information — so the
+      // purge quietly turns a kept record into an unfindable one.
+      paperSignatures
+        ? `${paperSignatures} of ${signatures === 1 ? 'them was' : 'those were'} signed on paper. Purging removes this record of ${paperSignatures === 1 ? 'that sheet' : 'those sheets'}, but not the ${paperSignatures === 1 ? 'sheet' : 'sheets'} themselves. Pull ${paperSignatures === 1 ? 'it' : 'them'} from the folder and destroy ${paperSignatures === 1 ? 'it' : 'them'} too, or the park is holding personal information it can no longer find.`
         : null,
       oldestLogin?.n
         ? `${oldestLogin.n} failed admin login ${oldestLogin.n === 1 ? 'record holds an IP address' : 'records hold IP addresses'}, oldest ${String(oldestLogin.oldest).slice(0, 10)}. Not covered by the published policy, so nothing here touches them.`
