@@ -1241,6 +1241,13 @@ who takes it.
     guarded on `paid_at IS NULL`, so two staff ringing up the same booking
     record it once, and it logs `paid_at_park` with the actor.
 
+    **A real booking on the live site found the fifth place.** The success
+    screen said only that the confirmation was on its way and never named the
+    amount — the worst surface to leave it out of, since the customer has just
+    committed and is about to stop reading. `/api/bookings/:id` now returns
+    `payment_method` and `paid_at` so the panel can say it, which is also why
+    that endpoint returns them: nothing else needs them.
+
     Still open: nothing reconciles a day's takings, and there is no way to
     record a partial payment. Both want a real till, not a booking system.
 

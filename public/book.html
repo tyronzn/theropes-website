@@ -273,6 +273,8 @@
             <h3>You're on the water</h3>
             <div class="ref" id="bookRef">TR-00000</div>
             <p style="max-width:44ch;margin:0 auto 20px" id="confirmLine"></p>
+            <!-- Shown only when money is still owed at the park. -->
+            <div class="paynote" id="confirmDue" style="max-width:44ch;margin:0 auto 20px;text-align:left" hidden></div>
             <img class="logo" src="/the-ropes-logo.svg" alt="The Ropes" style="height:38px;margin:0 auto;opacity:.85">
           </div>
         </div>
@@ -760,8 +762,22 @@ async function showReturn(){
       + (pending ? 'Your host still needs a thumbs up in the Home Towers group before this is confirmed. ' : '')
       + (unpaid  ? 'We have not seen the payment yet — if you did pay, give it a minute and refresh.'
                  : 'Confirmation and the indemnity form are on their way to your inbox.');
+
+    /* The last thing they see before they close the tab. Every other surface
+       says what is owed (item 36) and this one did not, which is the worst
+       place to leave it out — they have just committed and are about to stop
+       reading. Found by taking a real booking on the live site. */
+    const owed = b.payment_method === 'arrival' && !b.paid_at && b.amount_cents;
+    const due = document.getElementById('confirmDue');
+    due.hidden = !owed;
+    if(owed){
+      due.innerHTML = '<b>Bring R' + (b.amount_cents/100).toFixed(2).replace(/\.00$/,'') + ' with you</b>'
+        + '<span>Nothing has been charged. Payment is taken at the desk on the day, card or cash, '
+        + 'before you ride.</span>';
+    }
   } catch (e) {
     head.textContent = 'Booking received';
+    document.getElementById('confirmDue').hidden = true;
     line.textContent = 'We could not load that reference just now. Check your email for the confirmation, or get in touch and we will sort it out.';
   }
   clean();

@@ -383,7 +383,8 @@ export default {
         if (p === '/api/webhooks/telegram' && request.method === 'POST') return await handleTelegramWebhook(env, request);
         if (p.startsWith('/api/bookings/') && request.method === 'GET') {
           const b = await env.DB.prepare(
-            'SELECT id,status,slot_date,slot_hour,riders,amount_cents,indemnity_status FROM booking WHERE id=?')
+            'SELECT id,status,slot_date,slot_hour,riders,amount_cents,indemnity_status,'
+            + 'payment_method,paid_at FROM booking WHERE id=?')
             .bind(p.split('/').pop()).first();
           return b ? json(b) : json({ error: 'not found' }, 404);
         }
