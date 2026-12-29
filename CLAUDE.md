@@ -1280,8 +1280,20 @@ who takes it.
     The amount is **on the button** — *Record R600*, not *Save* — so pressing
     it is the confirmation. That was the one useful thing the prompt box did.
 
-    One `prompt()` is left, on **Close this day**, and it has the same
-    problem.
+    **Close this day** followed the same day, and gained something the
+    prompt box could not do. Closing a day does not cancel what is already
+    booked on it; the old flow closed the day and *then* flagged how many
+    bookings sat on it. `loadDay` already knows, so the panel says it before
+    you press — *2 bookings already sit on it and will not be cancelled* —
+    and the button names the day, `Close Sunday, 3 January 2027`.
+
+    Re-opening stays a single click with no panel: one harmless, reversible
+    act. Changing the date shuts the panel, so a day cannot be closed while
+    the wording in front of you describes a different one.
+
+    There are now **no `prompt()` boxes in the admin at all**. The remaining
+    native dialogs are `confirm()` guards on cancel and decline, which are
+    destructive and read correctly.
 
 ## Conventions
 

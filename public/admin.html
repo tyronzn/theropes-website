@@ -189,6 +189,16 @@ input:focus{outline:none;border-color:var(--blush)}
           <div class="sp"></div>
           <button class="btn ghost sm" id="closeDay"><span>Close this day</span></button>
         </div>
+        <div class="paper hide" id="closePanel">
+          <p class="note" id="closeNote"></p>
+          <div class="row">
+            <div style="flex:1;min-width:200px"><div class="lbl">Reason</div>
+              <input type="text" id="closeReason" maxlength="60"
+                     placeholder="Maintenance, feature rebuild, weather"></div>
+            <button class="btn sm" id="closeGo"><span>Close it</span></button>
+            <button class="btn ghost sm" id="closeCancel"><span>Never mind</span></button>
+          </div>
+        </div>
       </div>
       <div id="dayBody"></div>
     </section>
@@ -494,6 +504,7 @@ function payLine(b){
   return '';
 }
 
+let DAY_RIDEABLE = 0;
 async function loadDay(){
   if(!$('dayDate').value) $('dayDate').value = ymd(new Date());
   const date = $('dayDate').value;
@@ -503,6 +514,11 @@ async function loadDay(){
     const shut = d.closed || d.weeklyClosed;
     $('closeDay').querySelector('span').textContent = d.closed ? 'Re-open this day' : 'Close this day';
     $('closeDay').disabled = !!d.weeklyClosed && !d.closed;
+    /* What the panel will have to warn about. Closing a day does not cancel
+       anything, so the count has to be in front of whoever is closing it
+       BEFORE they press, not flagged at them afterwards. */
+    DAY_RIDEABLE = d.bookings.filter(b => ['confirmed','paid','awaiting_approval'].includes(b.status)).length;
+    $('closePanel').classList.add('hide');
 
     let h = '';
     if(shut){
@@ -620,23 +636,41 @@ async function loadDay(){
 }
 $('dayDate').addEventListener('change', loadDay);
 
+/* Re-opening is one harmless, reversible act, so it just happens. Closing
+   asks for a reason and says what is already on the day, which is the part
+   worth seeing before you press rather than after. */
 $('closeDay').onclick = async () => {
   const date = $('dayDate').value; if(!date) return;
-  const reopening = $('closeDay').querySelector('span').textContent.startsWith('Re-open');
+  if(!$('closeDay').querySelector('span').textContent.startsWith('Re-open')){
+    $('closeNote').innerHTML = 'Shuts ' + esc(longDate(date)) + ' to new bookings.'
+      + (DAY_RIDEABLE
+          ? ' <b>' + DAY_RIDEABLE + ' booking' + (DAY_RIDEABLE > 1 ? 's' : '')
+            + ' already sit' + (DAY_RIDEABLE > 1 ? '' : 's') + ' on it</b> and will not be '
+            + 'cancelled &mdash; do that yourself in Bookings if the day is really off.'
+          : ' Nobody is booked on it.');
+    $('closeGo').querySelector('span').textContent = 'Close ' + longDate(date);
+    $('closePanel').classList.remove('hide');
+    $('closeReason').focus();
+    return;
+  }
+  try { await api('/api/admin/closures?day=' + date, {method:'DELETE'}); loadDay(); }
+  catch(e){ flag($('err'), e.message); }
+};
+
+$('closeCancel').onclick = () => $('closePanel').classList.add('hide');
+
+$('closeGo').onclick = async () => {
+  const date = $('dayDate').value; if(!date) return;
+  $('closeGo').disabled = true;
   try {
-    if(reopening){
-      await api('/api/admin/closures?day=' + date, {method:'DELETE'});
-    } else {
-      const reason = prompt('Why is ' + longDate(date) + ' closed?', '') ?? '';
-      const r = await api('/api/admin/closures', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({day: date, reason})
-      });
-      if(r.existingBookings) flag($('err'),
-        r.existingBookings + ' booking(s) already sit on that day — they are untouched, cancel them yourself if the day is really off.');
-    }
+    await api('/api/admin/closures', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ day: date, reason: $('closeReason').value.trim() })
+    });
+    $('closeReason').value = '';
     loadDay();
   } catch(e){ flag($('err'), e.message); }
+  finally { $('closeGo').disabled = false; }
 };
 
 /* --------------------------------------------- every booking, every date */
