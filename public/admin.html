@@ -877,6 +877,16 @@ let AD_ME = null;
 async function loadAdmins(){
   $('adList').innerHTML = '<p class="empty">Loading\u2026</p>';
   try {
+    // An invite lasts 48 hours. "invite open" alone did not say that, so a
+    // link quietly died and the person had to be re-invited to find out.
+    const until = iso => {
+      const h = (new Date(iso) - Date.now()) / 36e5;
+      if (h <= 0)  return 'lapsed';
+      if (h < 1)   return 'under an hour left';
+      if (h < 24)  return Math.round(h) + 'h left';
+      return Math.round(h / 24) + ' day' + (h < 48 ? '' : 's') + ' left';
+    };
+
     const r = await api('/api/admin/admins');
     const me = await api('/api/admin/session');
     AD_ME = me.username;
@@ -887,7 +897,8 @@ async function loadAdmins(){
       if(owner)             state = '<span class="ad-pill">break-glass</span>';
       else if(a.disabled)   state = '<span class="ad-pill">switched off</span>';
       else if(!a.claimed)   state = '<span class="ad-pill">' +
-        (a.invite_expires ? 'invite open' : 'invite lapsed') + '</span>';
+        (a.invite_expires ? 'invite open \u00b7 ' + until(a.invite_expires)
+                          : 'invite lapsed') + '</span>';
       const last = a.last_login_at
         ? 'last in ' + esc(a.last_login_at.slice(0,10))
         : 'never signed in';
