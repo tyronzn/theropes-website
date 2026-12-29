@@ -1251,6 +1251,38 @@ who takes it.
     Still open: nothing reconciles a day's takings, and there is no way to
     record a partial payment. Both want a real till, not a booking system.
 
+37. **The nav lost its Book link, and the till is written down inline.**
+    2026-12-29.
+
+    The bar carried `Book` and a `Book a Slot` button side by side, and the
+    mobile drawer did the same. The link is gone from all ten pages; the
+    button and the footer link stay.
+
+    **The 1100px collapse breakpoint did not move, and that was measured
+    rather than assumed.** Item 13 raised it 980 → 1100 because a ninth item
+    made the bar wrap. Eight items need about **1055px** including the logo,
+    the CTA, both gaps and the padding, so dropping back to 980 would bring
+    the wrap straight back. Checked at 1110, where the bar is exactly
+    `--nav-h` tall and therefore on one line. `brand.css` and `nav.js` are
+    both untouched — they still have to change together.
+
+    The day sheet's **Mark paid** was the browser's own `prompt()` box: grey,
+    unstyled, and the only thing in the admin that looks nothing like the
+    rest of it. It now opens the same kind of inline panel as the paper form
+    beside it.
+
+    **The method is a fixed list, not free text.** Nothing reconciles a day's
+    takings yet (item 36), and when something does, `payment_note` is the
+    column it will have to read. That can only be totalled by method if staff
+    are not typing "card", "Card", "card machine" and "cc" into it. An
+    optional note is appended after a middot: `Cash · receipt 0041`.
+
+    The amount is **on the button** — *Record R600*, not *Save* — so pressing
+    it is the confirmation. That was the one useful thing the prompt box did.
+
+    One `prompt()` is left, on **Close this day**, and it has the same
+    problem.
+
 ## Conventions
 
 - Plain ES modules, no build step, no framework. Keep it that way unless there's
