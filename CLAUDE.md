@@ -75,8 +75,10 @@ src/email.js     Resend
 schema.sql       D1 tables and seed rates
 migrations/      002 accounts, 003 telegram, 004 riders, 005 check-in,
                  ... 012 signatures, 013 notice, 014 marketing, 015 paper,
-                 016 paper photo, 017 gallery date, 018 pay on arrival
+                 016 paper photo, 017 gallery date, 018 pay on arrival,
+                 019 payment kind
 src/checkin.js   check-in: tokens, QR, and the one place that says yes or no
+src/takings.js   what the till took on a day, and who took it
 ```
 
 Booking states: `awaiting_payment → paid → confirmed | awaiting_approval`,
@@ -1294,6 +1296,50 @@ who takes it.
     There are now **no `prompt()` boxes in the admin at all**. The remaining
     native dialogs are `confirm()` guards on cancel and decline, which are
     destructive and read correctly.
+
+38. **A day's takings are reconciled now.** 2026-12-29. Migration
+    `019_payment_kind.sql`, `src/takings.js`, `GET /api/admin/takings`, and a
+    **Takings** tab. Item 36 left this open: payments could be recorded one by
+    one but nothing added them up.
+
+    **It is keyed on `paid_at`, not `slot_date`, and that is the whole
+    design.** They are different days. An online payment lands when the
+    booking is made; a pay-on-arrival payment lands on the day, and a late one
+    lands after it. A report keyed on the riding day would show money the park
+    does not have yet — verified: three payments taken on 29 December against
+    bookings riding on 5 January appear under the 29th, and the 5th correctly
+    shows R0 collected with R250 still owed.
+
+    So the tab shows **both, never added together**: what came in on this
+    date, and what is still owed for riding on it. Adding them is the same
+    mistake the day sheet totals were built to avoid (item 36).
+
+    **`payment_kind` is a column because the Takings tab needs to group on
+    it.** `payment_note` is free text and holds whatever staff typed. The
+    fixed method list added with the inline panel (item 37) existed exactly so
+    this would be possible, and parsing the method back out of a note would
+    have thrown that away. `markPaid` now validates the kind **server-side**
+    against `PAYMENT_KINDS` in `src/takings.js` — one list, used by the panel,
+    the API and the grouping — and refuses anything else. Nullable and
+    deliberately not backfilled: NULL means nobody recorded a method, which is
+    honest for an online payment and for any older row.
+
+    **`PARK_TIMEZONE` finally does something.** It sat in `wrangler.toml`
+    unused. A day at the park is a day in SAST, so the window is computed in
+    JS from the IANA zone and queried as a UTC range, which keeps the SQL a
+    plain index scan on the new `booking_paid_at` index. SAST has no DST, so
+    +2 would work today — but a fixed offset is the kind of shortcut that is
+    wrong exactly once, years later. Checked against a DST zone.
+
+    The totals row is the day sheet's own `.totals`, reused rather than
+    reinvented; `.stats` became dead CSS once already by being a second
+    vocabulary for the same thing (item 7).
+
+    Adding a tenth tab pushed the admin tab bar's wrap point from about
+    1150px to about **1250px**. It wraps gracefully onto two rows below that.
+
+    Still open: no partial payments, and no way to record a float, a refund or
+    a cash-up variance. Those want a real till, not a booking system.
 
 ## Conventions
 

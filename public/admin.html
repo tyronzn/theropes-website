@@ -31,6 +31,19 @@
     .gl-warn span{display:block;color:var(--blush-2);margin-bottom:3px}
     .gl-warn i{color:var(--mute);font-style:normal}
     .gl-warn .meta{color:var(--mute)}
+    /* The day sheet's totals row, reused. A second vocabulary for the same
+       thing is how .stats became dead CSS the first time round. */
+    .totals.top{margin:0 0 18px;padding-top:0;border-top:0}
+    .totals div.warn b{color:var(--blush-2)}
+    table.tk{width:100%;border-collapse:collapse}
+    table.tk td{padding:8px 0;border-bottom:1px solid var(--hair);vertical-align:top}
+    table.tk td:first-child{padding-right:14px;white-space:nowrap}
+    table.tk tr:last-child td{border-bottom:0}
+    table.tk td.n{text-align:right;white-space:nowrap;padding-left:14px}
+    /* The label column takes the slack so the count sits beside the amount
+       rather than stranded in the middle of the row. */
+    table.tk td.grow{width:100%}
+    table.tk td.c{text-align:right;white-space:nowrap;padding-left:14px;color:var(--mute)}
     .paper{border:1px solid var(--hair);border-radius:var(--r-sm);padding:10px 12px;margin:6px 0 10px}
     .paper .note{color:var(--mute);font-size:.78rem;line-height:1.5;margin:0 0 8px}
     .paper .row{align-items:flex-end;gap:10px}
@@ -164,6 +177,7 @@ input:focus{outline:none;border-color:var(--blush)}
     <div class="tabs">
       <button class="tab on" data-tab="pending">Approvals <span class="n hide" id="pendCount">0</span></button>
       <button class="tab" data-tab="day">The Day</button>
+      <button class="tab" data-tab="takings">Takings</button>
       <button class="tab" data-tab="all">Bookings</button>
       <button class="tab" data-tab="closures">Closed Days</button>
       <button class="tab" data-tab="retention">Retention</button>
@@ -201,6 +215,20 @@ input:focus{outline:none;border-color:var(--blush)}
         </div>
       </div>
       <div id="dayBody"></div>
+    </section>
+
+    <!-- what the till took -->
+    <section id="t-takings" class="hide">
+      <div class="card">
+        <div class="row" style="align-items:flex-end">
+          <div style="min-width:190px"><div class="lbl">Date</div><input type="date" id="tkDate"></div>
+          <div class="sp"></div>
+          <button class="btn ghost sm" id="tkToday"><span>Today</span></button>
+        </div>
+        <p class="meta" style="margin:10px 0 0">Keyed on when the money moved, not on
+          when anybody rode &mdash; which is what a drawer has to match.</p>
+      </div>
+      <div id="tkBody"></div>
     </section>
 
     <!-- every booking, every date -->
@@ -399,10 +427,11 @@ $('logout').onclick = async () => {
 
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
-  ['pending','day','all','retention','closures','telegram','gallery','insta','admins'].forEach(k => $('t-' + k).classList.toggle('hide', k !== t.dataset.tab));
+  ['pending','day','takings','all','retention','closures','telegram','gallery','insta','admins'].forEach(k => $('t-' + k).classList.toggle('hide', k !== t.dataset.tab));
   flag($('err'), '');
   if(t.dataset.tab === 'pending')  loadPending();
   if(t.dataset.tab === 'day')      loadDay();
+  if(t.dataset.tab === 'takings')  loadTakings();
   if(t.dataset.tab === 'all')      loadAll(true);
   if(t.dataset.tab === 'closures') loadClosures();
   if(t.dataset.tab === 'retention') loadRetention();
@@ -498,6 +527,7 @@ function payLine(b){
   if(b.payment_method === 'arrival' && b.paid_at){
     return '<div class="meta paid">Paid at the park'
          + (b.paid_by ? ' · ' + esc(b.paid_by) : '')
+         + (b.payment_kind ? ' · ' + esc(b.payment_kind) : '')
          + (b.payment_note ? ' · ' + esc(b.payment_note) : '')
          + ' · ' + esc(String(b.paid_at).slice(0,16).replace('T',' ')) + '</div>';
   }
@@ -673,6 +703,95 @@ $('closeGo').onclick = async () => {
   finally { $('closeGo').disabled = false; }
 };
 
+/* ------------------------------------------------------- what the till took */
+
+/* Two numbers that must never be added together: what came in on this date,
+   and what is still owed for riding on it. The day sheet learned that lesson
+   already — a total that mixes them tells staff the drawer is fuller than it
+   is. So they are separate blocks with separate headings, and the outstanding
+   one links back to the day sheet rather than offering to collect here, since
+   the money is taken in front of the rider, not from a report. */
+
+async function loadTakings(){
+  if(!$('tkDate').value) $('tkDate').value = ymd(new Date());
+  const date = $('tkDate').value;
+  $('tkBody').innerHTML = '<p class="empty">Loading…</p>';
+  try {
+    const d = await api('/api/admin/takings?date=' + date);
+    const c = d.collected, o = d.outstanding;
+    let h = '';
+
+    h += '<div class="totals top">'
+      +  stat(ZAR(c.atPark.total_cents), 'In the till')
+      +  stat(ZAR(c.online.total_cents), 'Taken online')
+      +  stat(ZAR(o.total_cents), 'Still owed', o.total_cents ? 'warn' : '')
+      +  '</div>';
+
+    if(!c.count && !o.count){
+      h += '<p class="empty">No money moved on ' + longDate(date) + ', and nothing is owed for it.</p>';
+      $('tkBody').innerHTML = h;
+      return;
+    }
+
+    if(c.atPark.count){
+      h += '<div class="card"><h3>At the desk</h3>'
+        + '<table class="tk"><tbody>'
+        + c.atPark.byKind.map(k =>
+            '<tr><td class="grow">' + (k.kind ? esc(k.kind) : '<span class="meta">method not recorded</span>')
+            + '</td><td class="c">' + k.count + '</td>'
+            + '<td class="n"><b>' + ZAR(k.total_cents) + '</b></td></tr>').join('')
+        + '</tbody></table>';
+      if(c.byStaff.length > 1 || (c.byStaff[0] && c.byStaff[0].by)){
+        h += '<h3 style="margin-top:18px">Who took it</h3><table class="tk"><tbody>'
+          + c.byStaff.map(p =>
+              '<tr><td class="grow">' + (p.by ? esc(p.by) : '<span class="meta">not recorded</span>')
+              + '</td><td class="c">' + p.count + '</td>'
+              + '<td class="n"><b>' + ZAR(p.total_cents) + '</b></td></tr>').join('')
+          + '</tbody></table>';
+      }
+      h += '</div>';
+    }
+
+    if(c.count){
+      h += '<div class="card"><h3>Every payment</h3><table class="tk"><tbody>'
+        + d.lines.map(l =>
+            '<tr><td class="meta">' + esc(String(l.at).slice(11,16)) + '</td>'
+            + '<td class="grow"><b>' + esc(l.id) + '</b> <span class="meta">' + esc(l.name || '') + '</span><br>'
+              + '<span class="meta">' + (l.method === 'arrival'
+                  ? (l.kind ? esc(l.kind) : 'at the desk') + (l.note ? ' · ' + esc(l.note) : '')
+                    + (l.by ? ' · ' + esc(l.by) : '')
+                  : 'online')
+              + ' · rode ' + esc(l.slot_date) + '</span></td>'
+            + '<td class="n"><b>' + ZAR(l.amount_cents) + '</b></td></tr>').join('')
+        + '</tbody></table></div>';
+    }
+
+    if(o.count){
+      h += '<div class="card"><h3>Still owed for this day\u2019s riding</h3>'
+        + '<p class="meta" style="margin:0 0 12px">Not part of the figures above. '
+        + 'Collect it at the desk from the day sheet \u2014 that is where the rider is standing.</p>'
+        + '<table class="tk"><tbody>'
+        + o.bookings.map(b =>
+            '<tr><td class="meta">' + String(b.slot_hour).padStart(2,'0') + ':00</td>'
+            + '<td class="grow"><b>' + esc(b.id) + '</b> <span class="meta">' + esc(b.name || '') + ' · '
+              + b.riders + ' rider' + (b.riders > 1 ? 's' : '') + '</span></td>'
+            + '<td class="n"><b>' + ZAR(b.amount_cents) + '</b></td></tr>').join('')
+        + '</tbody></table></div>';
+    }
+
+    $('tkBody').innerHTML = h;
+  } catch(e){
+    $('tkBody').innerHTML = '<p class="empty">' + esc(e.message) + '</p>';
+  }
+}
+
+function stat(big, label, cls){
+  return '<div' + (cls ? ' class="' + cls + '"' : '') + '><b>' + big + '</b><span>' + label + '</span></div>';
+}
+
+$('tkDate').addEventListener('change', loadTakings);
+$('tkToday').onclick = () => { $('tkDate').value = ymd(new Date()); loadTakings(); };
+
 /* --------------------------------------------- every booking, every date */
 
 /* The day sheet answers "who is riding today". This answers "what happened
@@ -785,7 +904,7 @@ $('dayBody').addEventListener('click', async e => {
     try {
       const r = await api('/api/admin/bookings/' + encodeURIComponent(id) + '/paid', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ note: how + (extra ? ' \u00b7 ' + extra : '') })
+        body: JSON.stringify({ kind: how, note: extra })
       });
       flag($('err'), ZAR(r.amount_cents) + ' recorded against ' + id + '.');
       loadDay();

@@ -27,6 +27,7 @@ import { decideBooking, cancelBooking } from './bookingops.js';
 import { createInvite, registerWebhook, webhookStatus } from './telegram.js';
 import { listGallery, uploadPhoto, deletePhoto, movePhoto, updatePhoto,
          consentForDay } from './gallery.js';
+import { takingsForDay, PAYMENT_KINDS } from './takings.js';
 import { recordPaperSignature, uploadPaperSheet, readPaperSheet } from './signing.js';
 import { connectUrl as igConnect, callback as igCallback, status as igStatus,
          disconnect as igDisconnect, refreshToken as igRefreshToken,
@@ -93,15 +94,22 @@ async function markPaid(env, request, id, actor) {
   }
 
   const body = await request.json().catch(() => ({}));
+  /* The method is checked here and not only in the browser: it is the column
+     the Takings tab groups on, and a free-typed value would land in a bucket
+     of its own and quietly go missing from every total. */
+  const kind = PAYMENT_KINDS.includes(body.kind) ? body.kind : null;
+  if (!kind) {
+    return json({ error: 'Say how it was paid: ' + PAYMENT_KINDS.join(', ') + '.' }, 400);
+  }
   const note = String(body.note || '').trim().slice(0, 60) || null;
 
   const { meta } = await env.DB.prepare(
-    `UPDATE booking SET paid_at=?, paid_by=?, payment_note=?, updated_at=?
+    `UPDATE booking SET paid_at=?, paid_by=?, payment_kind=?, payment_note=?, updated_at=?
       WHERE id=? AND paid_at IS NULL`)
-    .bind(now(), actor.username, note, now(), id).run();
+    .bind(now(), actor.username, kind, note, now(), id).run();
   if (!meta.changes) return json({ error: 'Somebody else just recorded it.' }, 409);
 
-  await log(env, id, 'paid_at_park', { amount: b.amount_cents, note }, actor);
+  await log(env, id, 'paid_at_park', { amount: b.amount_cents, kind, note }, actor);
   return json({ ok: true, amount_cents: b.amount_cents });
 }
 
@@ -477,7 +485,7 @@ async function day(env, url) {
   const { results: bookings } = await env.DB.prepare(
     `SELECT b.id,b.status,b.slot_hour,b.riders,b.boards,b.day_passes,b.amount_cents,
             b.name,b.email,b.phone,b.emergency,b.experience,b.notes,b.minor,
-            b.indemnity_status,b.payment_method,b.paid_at,b.paid_by,b.payment_note,
+            b.indemnity_status,b.payment_method,b.paid_at,b.paid_by,b.payment_kind,b.payment_note,
             r.label AS rate_label
        FROM booking b JOIN rate r ON r.id = b.rate_id
       WHERE b.slot_date = ?
@@ -590,7 +598,7 @@ async function bookings(env, url) {
     `SELECT b.id,b.status,b.slot_date,b.slot_hour,b.riders,b.boards,b.day_passes,
             b.amount_cents,b.name,b.email,b.phone,b.minor,b.notes,
             b.indemnity_status,b.payment_provider,b.payment_ref,b.created_at,
-            b.payment_method,b.paid_at,b.paid_by,b.payment_note,
+            b.payment_method,b.paid_at,b.paid_by,b.payment_kind,b.payment_note,
             r.label AS rate_label
        FROM booking b JOIN rate r ON r.id = b.rate_id
        ${full}
@@ -724,6 +732,7 @@ export async function handleAdmin(env, request, url) {
   // Who was at the park on a day, and who has not agreed to appear. Read
   // by the gallery tab before a photo from that day is published.
   if (p === '/api/admin/consent-day' && m === 'GET') return consentForDay(env, url);
+  if (p === '/api/admin/takings' && m === 'GET') return takingsForDay(env, url);
   if (p === '/api/admin/gallery' && m === 'GET') return listGallery(env);
   if (p === '/api/admin/gallery' && m === 'POST') return uploadPhoto(env, request, url, actor);
 
