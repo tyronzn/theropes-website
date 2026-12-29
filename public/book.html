@@ -100,6 +100,14 @@
 .field label i{font-style:normal;color:var(--blush-2);opacity:.65;margin-left:5px;letter-spacing:.1em}
 .field input,.field select{width:100%;padding:12px 13px;border-radius:var(--r-sm);border:1px solid var(--hair);background:rgba(232,200,200,.05);outline:none;transition:.15s;font-size:15px}
 .field input:focus,.field select:focus{border-color:var(--blush);background:rgba(232,200,200,.1)}
+/* CPA s49 asks that a risk term be drawn to the consumer's attention
+   conspicuously. A bordered, lit card directly above the pay button is that;
+   a line of small print beside a tick is not. Same treatment as /sign. */
+.notice{border:2px solid var(--blush);border-radius:var(--r-lg);padding:20px 22px;margin:24px 0 2px;
+        background:linear-gradient(180deg,rgba(232,200,200,.07),transparent)}
+.notice h4{font-family:var(--f-cond);font-size:19px;font-style:italic;text-transform:uppercase;
+        color:var(--blush);margin:0 0 10px;font-weight:800;letter-spacing:.02em}
+.notice p{margin:0;font-size:14.5px;line-height:1.7;color:#E6DEDE}
 .waiver-check{display:flex;gap:12px;align-items:flex-start;margin-top:18px;font-size:13px;color:var(--mute)}
 .waiver-check input{margin-top:3px;accent-color:var(--blush);width:17px;height:17px;flex:none}
 .waiver-check a{color:var(--blush);text-decoration:underline}
@@ -236,7 +244,16 @@
             under 18 needs a parent or guardian at the park for the session.</p>
           <div id="riderList" class="riderlist"></div>
 
-          <label class="waiver-check"><input type="checkbox" id="agree"><span>I have read and agree to the <a href="/waiver">Liability Waiver &amp; Indemnity Form</a>, and I understand that cable wakeboarding involves real and serious risks. Riders under 18 need a parent or guardian to sign.</span></label>
+          <!-- The notice lives here, above the pay button, and not only on the
+               signing page the rider reaches afterwards: by then the money has
+               moved. The words come from /api/notice so that what is shown here
+               and what is shown at signing cannot drift apart. -->
+          <div class="notice">
+            <h4>Read this before you pay</h4>
+            <p id="noticeText">Loading the risk notice…</p>
+          </div>
+
+          <label class="waiver-check"><input type="checkbox" id="agree"><span>I have read the notice above, and I agree to the <a href="/waiver" target="_blank" rel="noopener">Liability Waiver &amp; Indemnity Form</a>. Every rider signs their own form before riding, and anyone under 18 needs a parent or guardian to sign and to be at the park for the session.</span></label>
         </div>
 
         <div class="panel-step" data-step="5">
@@ -316,7 +333,7 @@ const SHORT = {
 
 let RATES = [];
 const S = {step:1, rate:null, date:null, slot:null, hour:null, slotLeft:null,
-           riders:1, boards:0, passes:0, busy:false};
+           riders:1, boards:0, passes:0, busy:false, noticeOk:false};
 
 const ZAR  = n => n === 0 ? 'Free' : 'R' + n.toLocaleString('en-ZA');
 const ymd  = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -341,6 +358,24 @@ async function api(path, opts){
 /* ---------------------------------------------------------- step 1: rates */
 
 const optWrap = document.getElementById('sessionOpts');
+/* Fetched rather than written into this page twice over: /api/notice serves
+   the same words the signing page shows, and the server records a hash of them
+   against the booking. If it cannot be shown, the booking cannot go ahead —
+   taking the money without showing it is the thing this exists to prevent. */
+async function loadNotice(){
+  const el = document.getElementById('noticeText');
+  try {
+    const n = await api('/api/notice');
+    el.textContent = n.text;
+    S.noticeOk = true;
+  } catch {
+    el.textContent = 'We could not load the risk notice. Please reload the page — '
+      + 'we cannot take a booking until you have seen it.';
+    S.noticeOk = false;
+  }
+  paint();
+}
+
 async function loadRates(){
   optWrap.innerHTML = '<p class="empty">Loading rates…</p>';
   try {
@@ -495,7 +530,7 @@ function paint(){
   document.getElementById('mTotal').textContent  = ZAR(total()) === 'Free' ? 'R0' : ZAR(total());
   document.getElementById('mLabel').textContent  = S.rate ? S.rate.nm + (S.slot?' · '+S.slot:'') : 'No slot picked';
   const ok = {1:!!S.rate, 2:!!(S.date && S.slot), 3:true,
-    4:['fn','ph','em','ec'].every(i=>document.getElementById(i).value.trim()) && document.getElementById('agree').checked}[S.step];
+    4:['fn','ph','em','ec'].every(i=>document.getElementById(i).value.trim()) && document.getElementById('agree').checked && S.noticeOk}[S.step];
   document.getElementById('next').disabled = !ok || S.busy;
   document.getElementById('back').disabled = S.step===1 || S.busy;
   document.querySelector('#next span').textContent =
@@ -619,7 +654,10 @@ async function submitBooking(){
         phone: val('ph'),
         emergency: val('ec'),
         experience: document.getElementById('ex').value,
-        notes: val('nt') || null
+        notes: val('nt') || null,
+        /* The server refuses the booking without this and records what we
+           showed; the tick above is what sets it. */
+        noticeAck: true
       })
     });
     /* The seat is held for the next few minutes; checkout takes it from here. */
@@ -686,6 +724,7 @@ async function showReturn(){
 
 
 drawCal(); syncCounts(); paint();
+loadNotice();
 loadRates();
 showReturn();
 </script>

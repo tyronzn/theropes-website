@@ -1,6 +1,7 @@
 import { Slot } from './slot.js';
 import { provider } from './payments/index.js';
 import { signView, submitSignature } from './signing.js';
+import { noticeDoc } from './waiver.js';
 import { newToken, qrSvg, checkinLink, ticket as readTicket } from './checkin.js';
 import { send, confirmationHtml } from './email.js';
 import { handleAccount, verifyLink, sweepAccountTokens } from './account.js';
@@ -91,6 +92,14 @@ async function createBooking(env, request) {
   const need = ['date', 'hour', 'rateId', 'riders', 'name', 'email', 'phone'];
   for (const k of need) if (!b[k]) return json({ error: `${k} required` }, 400);
 
+  // CPA s49 wants the risk notice in front of the consumer before they enter
+  // the transaction. Until now it was only shown on the signing page, which a
+  // rider reaches AFTER paying, so the money moved before they were told what
+  // they were taking on. The booking is refused without the acknowledgement,
+  // and the exact words they were shown are recorded on the row.
+  if (b.noticeAck !== true) return json({ error: 'risk notice not acknowledged' }, 400);
+  const notice = await noticeDoc();
+
   const rate = await env.DB.prepare('SELECT * FROM rate WHERE id=?').bind(b.rateId).first();
   if (!rate) return json({ error: 'unknown rate' }, 400);
   if (!isOpen(env, b.date)) return json({ error: 'park closed that day' }, 400);
@@ -157,12 +166,15 @@ async function createBooking(env, request) {
     emergency: b.emergency || null, experience: b.experience || null, notes: b.notes || null,
     minor: isMinor ? 1 : 0, hold_expires_at: new Date(holdExpires).toISOString(),
     created_at: now(), updated_at: now(),
+    notice_version: notice.version, notice_hash: notice.hash, notice_ack_at: now(),
+    notice_ip: request.headers.get('CF-Connecting-IP') || null,
   };
 
   await env.DB.prepare(`INSERT INTO booking
     (id,status,slot_key,slot_date,slot_hour,rate_id,riders,boards,day_passes,amount_cents,
-     name,email,phone,dob,emergency,experience,notes,minor,hold_expires_at,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+     name,email,phone,dob,emergency,experience,notes,minor,hold_expires_at,created_at,updated_at,
+     notice_version,notice_hash,notice_ack_at,notice_ip)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(...Object.values(booking)).run();
 
   const stamp = now();
@@ -303,6 +315,10 @@ export default {
         if (p.startsWith('/api/account/') || p === '/api/me' || p.startsWith('/api/me/'))
           return await handleAccount(env, request, url);
         if (p === '/api/rates' && request.method === 'GET') return await getRates(env, url);
+        // The booking page renders the risk notice from here rather than
+        // carrying its own copy, so the words it shows and the words the
+        // signing page shows cannot drift apart.
+        if (p === '/api/notice' && request.method === 'GET') return json(await noticeDoc());
         if (p === '/api/availability' && request.method === 'GET') return await getAvailability(env, url);
         if (p === '/api/bookings' && request.method === 'POST') return await createBooking(env, request);
         // The waiver, signed in place. Same rider token as the ticket: it

@@ -74,7 +74,7 @@ src/waiver.js    reads and hashes the clause text from public/waiver.html
 src/email.js     Resend
 schema.sql       D1 tables and seed rates
 migrations/      002 accounts, 003 telegram, 004 riders, 005 check-in,
-                 ... 012 signatures
+                 ... 012 signatures, 013 notice
 src/checkin.js   check-in: tokens, QR, and the one place that says yes or no
 ```
 
@@ -911,6 +911,43 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     negligence while **s49** requires conspicuous notice. The signing page does
     s49 properly. Whether the wording survives s48/s51 is a lawyer's question,
     and it is the open one.
+
+31. **The risk notice moved to before payment.** 2026-12-29. Migration
+    `013_notice_ack.sql`, `GET /api/notice`, and a notice card on `/book`.
+
+    CPA **s49** wants a risk, indemnity or exclusion term drawn to the
+    consumer's attention conspicuously, and **s49(4)** looks to the point the
+    consumer *enters the transaction*. The notice only ever lived on `/sign`,
+    which a rider reaches from the confirmation email — **after** paying. The
+    money moved before they were told what they were taking on.
+
+    It is now a bordered card directly above the **Pay & confirm** button with
+    its own acknowledgement, and `createBooking` refuses the booking without it
+    (`noticeAck !== true`, so a truthy string is refused too). The check runs
+    **before the Slot hold**, like every other refusal, so a rejected booking
+    never locks a seat — tested, two refusals left the slot at 3 of 4, the one
+    that got through being the only seat taken.
+
+    **The words are fetched, not copied.** `/api/notice` serves `NOTICE` from
+    `src/waiver.js` — the same constant the signing page renders — so the two
+    cannot drift. The booking row records `notice_version`, a **SHA-256 of the
+    exact text**, the timestamp and the IP: the same shape as a `signature`
+    row, so the record says *which wording* was in front of them.
+
+    **It fails closed.** If `/api/notice` cannot be reached the page says so
+    and Continue stays disabled. Taking the money without showing the notice is
+    the thing this exists to prevent. Tested both ways.
+
+    `NOTICE_VERSION` sits beside the text — **bump it whenever the wording
+    changes**, or a hash will be filed under a version it is not.
+
+    The columns are nullable on purpose: bookings taken before this genuinely
+    had no acknowledgement, and inventing one would be the opposite of
+    evidence.
+
+    Still open: nothing in the admin view surfaces the acknowledgement, and
+    whether s49(2) wants each unusual risk initialled separately is one of the
+    questions in the attorney brief.
 
 ## Conventions
 

@@ -64,6 +64,28 @@ export const NOTICE =
   + 'disability, drowning and death. It does not exclude liability that the law '
   + 'does not permit to be excluded, including gross negligence.';
 
+/**
+ * The notice carries a version of its own because it is now shown in two
+ * places — above the pay button on /book, and again before signing — and
+ * because a rider who booked last month may have been shown different words
+ * from one who books today. The hash is over the text, exactly as it is for
+ * the waiver clauses (see waiverDoc), so the record says WHICH wording was in
+ * front of them, not merely that something was.
+ *
+ * Bump this whenever NOTICE changes.
+ */
+export const NOTICE_VERSION = '2026-12-29';
+
+let noticeMemo = null;
+
+/** The risk notice, its version and its hash. Memoised per isolate. */
+export async function noticeDoc() {
+  if (!noticeMemo) {
+    noticeMemo = { version: NOTICE_VERSION, text: NOTICE, hash: await sha256Hex(NOTICE) };
+  }
+  return noticeMemo;
+}
+
 let memo = null;
 
 /** The clause text as signed, its version and its hash. Memoised per isolate. */
