@@ -452,7 +452,7 @@ async function day(env, url) {
   if (bookings.length) {
     const marks = bookings.map(() => '?').join(',');
     const { results: people } = await env.DB.prepare(
-      `SELECT booking_id,position,name,dob,minor,indemnity_status
+      `SELECT booking_id,position,name,dob,minor,indemnity_status,marketing_consent
          FROM rider WHERE booking_id IN (${marks})
         ORDER BY booking_id,position`).bind(...bookings.map(b => b.id)).all();
     const byBooking = new Map();

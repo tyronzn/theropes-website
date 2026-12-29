@@ -212,6 +212,20 @@ export async function submitSignature(env, request, token) {
     }
   }
 
+  // Marketing consent, recorded only when this submission genuinely wrote a
+  // signature — a replay must not be able to flip somebody's answer. It goes
+  // on the rider and never on the signature row, because consent has to stay
+  // withdrawable and a signature row is append-only. Explicitly 0 rather than
+  // NULL when declined: "asked and said no" is a different fact from "never
+  // asked", and only the first is an answer.
+  if (written.length) {
+    await env.DB.prepare(
+      `UPDATE rider SET marketing_consent=?,marketing_consent_at=?,marketing_consent_by=?,updated_at=?
+        WHERE id=?`)
+      .bind(body.marketing === true ? 1 : 0, now(), r.minor ? 'guardian' : 'participant', now(), r.id)
+      .run();
+  }
+
   // Only what was actually written. A replayed or double-tapped submission
   // writes nothing, and must not leave a second `waiver_signed` in the log
   // suggesting it signed again — the log is evidence too.
@@ -225,6 +239,39 @@ export async function submitSignature(env, request, token) {
   }
 
   return json({ ok: true, signed: complete, rider: r.name, recorded: written.length });
+}
+
+/**
+ * Change or withdraw marketing consent, from the rider's own ticket link.
+ *
+ * This is the half of POPIA consent that is easy to forget: consent that
+ * cannot be withdrawn as easily as it was given is not consent. The rider
+ * keeps this link, so there is no account to make and no password to forget.
+ *
+ * It touches nothing evidential. The signature, its hash and the archived
+ * copy are untouched by this call — only the answer to a question that was
+ * always optional.
+ */
+export async function setMarketing(env, request, token) {
+  const r = await riderByToken(env, token);
+  if (!r) return json({ error: 'not found' }, 404);
+
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body.marketing !== 'boolean') {
+    return json({ error: 'marketing must be true or false' }, 400);
+  }
+
+  await env.DB.prepare(
+    `UPDATE rider SET marketing_consent=?,marketing_consent_at=?,marketing_consent_by=?,updated_at=?
+      WHERE id=?`)
+    .bind(body.marketing ? 1 : 0, now(), r.minor ? 'guardian' : 'participant', now(), r.id)
+    .run();
+
+  await log(env, r.booking_id, 'marketing_consent', {
+    rider: r.name, position: r.position, given: body.marketing,
+  });
+
+  return json({ ok: true, marketing: body.marketing });
 }
 
 /**

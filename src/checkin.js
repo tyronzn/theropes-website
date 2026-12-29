@@ -55,6 +55,7 @@ export async function riderByToken(env, token) {
   return env.DB.prepare(
     `SELECT r.id, r.booking_id, r.position, r.name, r.dob, r.minor,
             r.indemnity_status, r.checked_in_at, r.checked_in_by, r.checkin_token,
+            r.marketing_consent,
             b.status AS booking_status, b.slot_date, b.slot_hour, b.riders,
             b.name AS contact, b.phone, b.email
        FROM rider r JOIN booking b ON b.id = r.booking_id
@@ -138,6 +139,9 @@ export async function ticket(env, token) {
     status: r.booking_status,
     indemnity: r.indemnity_status,
     checkedInAt: r.checked_in_at,
+    // null = never asked, true/false = an answer they gave and can change.
+    marketing: r.marketing_consent === null || r.marketing_consent === undefined
+      ? null : !!r.marketing_consent,
     link: checkinLink(env.TELEGRAM_BOT_USERNAME || 'TheRopesWakeParkBot', token),
   };
 }

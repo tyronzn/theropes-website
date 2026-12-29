@@ -1,6 +1,6 @@
 import { Slot } from './slot.js';
 import { provider } from './payments/index.js';
-import { signView, submitSignature } from './signing.js';
+import { signView, submitSignature, setMarketing } from './signing.js';
 import { noticeDoc } from './waiver.js';
 import { newToken, qrSvg, checkinLink, ticket as readTicket } from './checkin.js';
 import { send, confirmationHtml } from './email.js';
@@ -328,6 +328,10 @@ export default {
           return await signView(env, url.searchParams.get('t'));
         if (p === '/api/sign' && request.method === 'POST')
           return await submitSignature(env, request, url.searchParams.get('t'));
+        // Withdrawing has to be as easy as giving, or it was never consent.
+        // Same token as the ticket, so there is no account to make first.
+        if (p === '/api/marketing' && request.method === 'POST')
+          return await setMarketing(env, request, url.searchParams.get('t'));
 
         if (p === '/api/ticket' && request.method === 'GET') {
           const t = await readTicket(env, url.searchParams.get('t'));

@@ -63,6 +63,14 @@ input[type=text]:focus{outline:none;border-color:var(--blush)}
                cursor:pointer;padding:4px 0;text-decoration:underline}
 .dec{margin:0 0 16px;font-size:14px;line-height:1.65;color:#D8D0D0}
 
+/* Deliberately quieter than the acknowledgement above it, and boxed off, so
+   the optional tick cannot be mistaken for part of what must be agreed to in
+   order to ride. POPIA consent is voluntary or it is not consent. */
+.optin{display:flex;gap:12px;align-items:flex-start;margin:16px 0 0;cursor:pointer;
+       border:1px dashed var(--hair-2);border-radius:var(--r-sm);padding:14px 16px}
+.optin input{margin-top:3px;width:18px;height:18px;accent-color:var(--blush);flex:0 0 auto}
+.optin span{font-size:13.5px;line-height:1.6;color:var(--mute)}
+.optin b{color:#D8D0D0;letter-spacing:.04em;text-transform:uppercase;font-size:12px}
 .ack{display:flex;gap:12px;align-items:flex-start;margin:18px 0 0;cursor:pointer}
 .ack input{margin-top:3px;width:18px;height:18px;accent-color:var(--blush);flex:0 0 auto}
 .ack span{font-size:14px;line-height:1.6;color:#D8D0D0}
@@ -266,6 +274,11 @@ function signerBlock(id, title, declaration, withRelationship){
       <label class="ack"><input type="checkbox" id="ack">
         <span>I have read the notice above and the form in full, I understand that I am
         giving up legal rights, and I am signing this of my own free will.</span></label>
+      <label class="optin"><input type="checkbox" id="mktg">
+        <span><b>Optional</b><br>The Ropes may use photographs and video of ${needGuardian ? 'this rider' : 'me'}
+        on its website, social media and printed material. ${needGuardian ? 'They ride' : 'You ride'} either way
+        &mdash; this is not a condition of anything &mdash; and it can be withdrawn at any time
+        from ${needGuardian ? 'their' : 'your'} ticket page.</span></label>
       <button class="btn btn-solid go" id="go" disabled><span>Sign and send</span></button>
       <div id="err"></div>
     </div>`;
@@ -318,6 +331,9 @@ function signerBlock(id, title, declaration, withRelationship){
 
     const payload = {
       acknowledged: ack.checked,
+      /* Separate from `acknowledged` on purpose. One is what they must agree
+         to in order to ride; this is a choice that costs them nothing. */
+      marketing: document.getElementById('mktg').checked,
       participant: {
         name: document.getElementById('p-name').value,
         svg: pP.path(),

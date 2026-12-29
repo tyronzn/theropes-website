@@ -465,8 +465,13 @@ async function loadDay(){
           const cls = st === 'signed' ? 'solid' : st === 'declined' ? '' : 'faint';
           const label = st === 'signed' ? 'signed' : st === 'declined' ? 'declined'
                       : st === 'sent' ? 'not signed yet' : 'not sent';
+          // Only an explicit yes is a yes. Never asked and asked-but-declined
+          // both mean do not post their photo, so neither gets the tag.
+          const photo = r.marketing_consent === 1
+            ? '<span class="tag">photos ok</span>' : '';
           return '<div class="rdr"><span class="rdr-n">' + r.position + '</span>'
             + '<span class="rdr-name">' + esc(r.name) + (r.minor ? ' <i>under 18</i>' : '') + '</span>'
+            + photo
             + '<span class="tag ' + cls + '">' + label + '</span></div>';
         }).join('') + '</div>';
       };

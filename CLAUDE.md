@@ -74,7 +74,7 @@ src/waiver.js    reads and hashes the clause text from public/waiver.html
 src/email.js     Resend
 schema.sql       D1 tables and seed rates
 migrations/      002 accounts, 003 telegram, 004 riders, 005 check-in,
-                 ... 012 signatures, 013 notice
+                 ... 012 signatures, 013 notice, 014 marketing
 src/checkin.js   check-in: tokens, QR, and the one place that says yes or no
 ```
 
@@ -948,6 +948,50 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     Still open: nothing in the admin view surfaces the acknowledgement, and
     whether s49(2) wants each unusual risk initialled separately is one of the
     questions in the attorney brief.
+
+32. **Marketing consent is unbundled from the indemnity.** 2026-12-29.
+    Migration `014_marketing_consent.sql`, an optional tick on `/sign`,
+    `POST /api/marketing`, and a control on the rider's own ticket page.
+
+    Clause 2.3 used to **be** the consent — *"I consent to The Ropes using my
+    image, video or likeness for promotional or marketing purposes"* — inside a
+    form nobody can decline and still ride. POPIA consent has to be voluntary
+    and specific, and bundling it with a mandatory document is the one shape it
+    cannot take. The clause now describes filming for safety, coaching and
+    operations, and points at a separate choice. **The number is kept**, so
+    nothing after it shifts (item 8).
+
+    **The answer lives on `rider`, never on `signature`.** Consent must stay
+    withdrawable and a `signature` row is append-only; the two cannot share a
+    row without one losing the property that matters. Three states, and the
+    difference is kept: `NULL` never asked, `0` asked and declined, `1` given.
+    Only `1` permits use.
+
+    **It is asked per rider, not per booking.** The person paying cannot
+    consent for the other three adults in their slot, so the tick sits on the
+    signing page, which each rider completes themselves. For an under-18 the
+    guardian decides, and `marketing_consent_by` records which of them it was.
+
+    **A replay cannot flip it.** The write is guarded on `written.length`, the
+    same guard that stops a replayed submission logging a second
+    `waiver_signed` — tested: re-submitting with the opposite answer left a
+    standing consent alone.
+
+    **Withdrawal is a button, not an email.** `/ticket?t=…` carries the rider's
+    own link already, so there is no account to make first; the toggle calls
+    `POST /api/marketing` and takes effect at once. Nothing evidential moves —
+    the signature, its hash and the archived copy are untouched.
+
+    The day sheet tags a rider **photos ok** only on an explicit `1`, because
+    never-asked and declined both mean do not post it.
+
+    **The waiver version moved to `2026-12-29`.** Changing clause 2.3 changes
+    the document hash, which is the system working as intended; production had
+    no signatures at the time, so nothing was orphaned.
+
+    **`docs/the-ropes-waiver.pdf` is now stale** — it still carries the old
+    clause 2.3 and the old version. It is printed from `public/waiver.html`
+    (item 27) and needs reprinting before any paper form is used.
 
 ## Conventions
 
