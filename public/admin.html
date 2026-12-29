@@ -482,6 +482,10 @@ async function loadDay(){
           + '<div style="flex:.8;min-width:130px"><div class="lbl">Photos tick</div>'
             + '<select data-f="mk"><option value="">Not ticked</option>'
             + '<option value="yes">Yes</option><option value="no">No</option></select></div>'
+          + '<div style="flex:1.1;min-width:170px"><div class="lbl">Photo of the sheet</div>'
+            /* capture="environment" opens the back camera straight away on a
+               phone, which is what staff have in their hand at the gate. */
+            + '<input type="file" data-f="sheet" accept="image/*" capture="environment"></div>'
           + '<div><button class="btn sm" data-paper-save="' + esc(r.id) + '"><span>Record it</span></button></div>'
         + '</div></div>';
 
@@ -505,7 +509,13 @@ async function loadDay(){
              says which, because the person at the gate is the one who would
              have to go and find the sheet. */
           const onPaper = st === 'signed' && r.sig_medium === 'paper'
-            ? '<span class="tag">on paper</span>' : '';
+            ? (r.sig_photo
+                /* Opens in a new tab, straight from the private bucket through
+                   the admin gate. Never a /media/ URL. */
+                ? '<a class="tag" target="_blank" rel="noopener" href="/api/admin/riders/'
+                  + encodeURIComponent(r.id) + '/paper-sheet">on paper · see sheet</a>'
+                : '<span class="tag">on paper, no photo</span>')
+            : '';
           /* The paper form is the fallback for a flat battery or a walk-up.
              Without this button a rider holding a completed form is refused
              at the water and staff can do nothing about it. */
@@ -690,11 +700,26 @@ $('dayBody').addEventListener('click', async e => {
   }
   save.disabled = true;
   try {
+    /* The photo goes first and on its own. A signature row is append-only, so
+       there is no later update that could attach one — and the server takes
+       the digest off the bytes it stored, not off anything sent here. */
+    const file = panel.querySelector('[data-f="sheet"]').files[0];
+    if(file){
+      const {blob, type} = await shrink(file);
+      const up = await fetch('/api/admin/riders/' + encodeURIComponent(id) + '/paper-sheet',
+                             { method:'POST', credentials:'same-origin',
+                               headers:{'Content-Type': type}, body: blob });
+      if(up.status === 401){ showLogin(); throw new Error('signed out'); }
+      const ud = await up.json().catch(() => ({}));
+      if(!up.ok) throw new Error(ud.error || ('the photo did not upload (' + up.status + ')'));
+      body.sheet = true;
+    }
     const r = await api('/api/admin/riders/' + encodeURIComponent(id) + '/paper-waiver',
                         { method:'POST', body: JSON.stringify(body) });
     // The one neutral notice box this page has; it carries warnings as well
     // as errors already. 'File the sheet' is the part staff must act on.
-    flag($('err'), r.rider + ' recorded as signed on paper. File the sheet.');
+    flag($('err'), r.rider + ' recorded as signed on paper. '
+      + (r.sheet ? 'The photo is on file. Keep the sheet as well.' : 'File the sheet.'));
     await loadDay();
   } catch(err){ flag($('err'), err.message); }
   finally { save.disabled = false; }

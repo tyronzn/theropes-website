@@ -57,7 +57,7 @@ const sigsFor = (env, riderId) => env.DB.prepare(
  * The version of the hash layout written by this code today. Rows carry their
  * own, so a row written years ago still verifies against the layout it used.
  */
-const HASH_VERSION = 2;
+const HASH_VERSION = 3;
 
 /**
  * The hash stored on the row. Covers every column a dispute would turn on,
@@ -83,6 +83,11 @@ async function rowHash(r, svgHash) {
   if (Number(r.hash_version || 1) >= 2) {
     fields.push(r.medium || 'electronic', r.recorded_by || '', r.paper_ref || '');
   }
+  if (Number(r.hash_version || 1) >= 3) {
+    // The photo's digest, not its bytes: the row pins which image was filed,
+    // so swapping the object in the bucket afterwards is detectable.
+    fields.push(r.photo_key || '', r.photo_sha256 || '');
+  }
   return sha256Hex(fields.join('\u001f'));
 }
 
@@ -104,13 +109,15 @@ async function insertSignatures(env, rows) {
         `INSERT INTO signature
            (id,rider_id,booking_id,role,signer_name,relationship,signature_svg,
             waiver_version,waiver_hash,declaration,acknowledged,signed_at,ip,
-            user_agent,row_hash,medium,recorded_by,paper_ref,hash_version)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+            user_agent,row_hash,medium,recorded_by,paper_ref,hash_version,
+            photo_key,photo_sha256,photo_bytes)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .bind(row.id, row.rider_id, row.booking_id, row.role, row.signer_name,
               row.relationship, row.signature_svg, row.waiver_version, row.waiver_hash,
               row.declaration, row.acknowledged, row.signed_at, row.ip,
               row.user_agent, row.row_hash, row.medium, row.recorded_by,
-              row.paper_ref, row.hash_version).run();
+              row.paper_ref, row.hash_version,
+              row.photo_key ?? null, row.photo_sha256 ?? null, row.photo_bytes ?? null).run();
     } catch (e) {
       if (String(e).includes('UNIQUE')) continue;
       throw e;
@@ -324,6 +331,82 @@ const riderById = (env, id) => env.DB.prepare(
      FROM rider r JOIN booking b ON b.id = r.booking_id
     WHERE r.id = ?`).bind(id).first();
 
+/** What a phone camera produces, and nothing else. */
+const SHEET_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+const MAX_SHEET = 4 * 1024 * 1024;
+
+/** One object per rider: a single sheet can carry both signatures on it, so
+ *  both rows of a recording point at the same key and the same digest. */
+const sheetKey = (bookingId, riderId) => `paper/${bookingId}/${riderId}.jpg`;
+
+/**
+ * Take the photograph of a signed sheet, before the record that cites it.
+ *
+ * It has to go first, because a signature row is append-only: there is no
+ * later UPDATE that could bolt a photo onto a record already written. The key
+ * is derived from the rider, so a retry overwrites rather than accumulating
+ * orphans, and an abandoned upload leaves at most one object.
+ *
+ * The digest is computed HERE, over the bytes actually stored, and never
+ * taken from the client. That is the whole point: recordPaperSignature reads
+ * it back from the object and writes it into a row whose row_hash covers it,
+ * so swapping the object afterwards is detectable by anyone holding the row.
+ * A digest the client could choose would pin nothing.
+ */
+export async function uploadPaperSheet(env, request, riderId, actor) {
+  if (!env.WAIVERS) return json({ error: 'no waiver bucket is bound' }, 503);
+
+  const r = await riderById(env, riderId);
+  if (!r) return json({ error: 'not found' }, 404);
+
+  const type = (request.headers.get('content-type') || '').split(';')[0].trim();
+  if (!SHEET_TYPES[type]) return json({ error: 'the photo must be JPEG, PNG or WebP' }, 415);
+  if (!request.body) return json({ error: 'no photo in the request' }, 400);
+
+  // Buffered rather than streamed, unlike the gallery: the digest is the
+  // reason this exists and it cannot be taken without the bytes. A sheet is
+  // one page, shrunk in the browser first, so this stays small.
+  const bytes = await request.arrayBuffer();
+  if (!bytes.byteLength) return json({ error: 'that photo was empty' }, 400);
+  if (bytes.byteLength > MAX_SHEET) {
+    return json({ error: `that photo is over ${MAX_SHEET / 1024 / 1024}MB` }, 413);
+  }
+
+  const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+    .map(b => b.toString(16).padStart(2, '0')).join('');
+
+  const key = sheetKey(r.booking_id, r.id);
+  await env.WAIVERS.put(key, bytes, {
+    httpMetadata: { contentType: type },
+    customMetadata: { sha256: digest, rider: r.id, by: actor.username, at: now() },
+  });
+
+  return json({ ok: true, bytes: bytes.byteLength, sha256: digest });
+}
+
+/**
+ * Read a filed sheet back. Behind the admin session gate and never cached:
+ * this is a photograph of somebody's signed indemnity, so it does not go
+ * anywhere near the public /media/<key> route the gallery uses, and a rider's
+ * own ticket link cannot reach it either — that link is forwardable.
+ */
+export async function readPaperSheet(env, riderId) {
+  if (!env.WAIVERS) return json({ error: 'no waiver bucket is bound' }, 503);
+  const r = await riderById(env, riderId);
+  if (!r) return json({ error: 'not found' }, 404);
+
+  const obj = await env.WAIVERS.get(sheetKey(r.booking_id, r.id));
+  if (!obj) return json({ error: 'no sheet on file for that rider' }, 404);
+
+  return new Response(obj.body, {
+    headers: {
+      'content-type': obj.httpMetadata?.contentType || 'image/jpeg',
+      'cache-control': 'private, no-store',
+      'content-disposition': `inline; filename="sheet-${r.booking_id}-${r.position}.jpg"`,
+    },
+  });
+}
+
 /**
  * Record a form that was signed on paper.
  *
@@ -385,6 +468,24 @@ export async function recordPaperSignature(env, request, riderId, actor) {
 
   const paperRef = clean(body.paperRef, 120) || null;
 
+  // The photo is uploaded just before this call, because a signature row is
+  // append-only and nothing can bolt one onto a record already written. The
+  // digest is read off the STORED object, never off the request body: the row
+  // has to pin the bytes that are actually in the bucket, or it pins nothing.
+  let photo = null;
+  if (body.sheet === true) {
+    const key = sheetKey(r.booking_id, r.id);
+    const head = env.WAIVERS ? await env.WAIVERS.head(key) : null;
+    if (!head) {
+      return json({ error: 'The photo of the sheet did not arrive. Nothing was recorded.' }, 400);
+    }
+    const sha = head.customMetadata?.sha256;
+    if (!sha) {
+      return json({ error: 'That photo could not be fingerprinted. Nothing was recorded.' }, 500);
+    }
+    photo = { key, sha256: sha, bytes: head.size ?? null };
+  }
+
   const rows = [];
   for (const { role, given } of wanted) {
     const who = role === 'guardian' ? 'parent or guardian' : 'participant';
@@ -422,6 +523,11 @@ export async function recordPaperSignature(env, request, riderId, actor) {
       recorded_by: actor.username,
       paper_ref: paperRef,
       hash_version: HASH_VERSION,
+      // Both rows of one recording cite the same sheet: a single page can
+      // carry the participant's and the guardian's signature.
+      photo_key: photo?.key ?? null,
+      photo_sha256: photo?.sha256 ?? null,
+      photo_bytes: photo?.bytes ?? null,
     });
   }
 
@@ -452,11 +558,13 @@ export async function recordPaperSignature(env, request, riderId, actor) {
     waiverVersion: doc.version, waiverHash: doc.hash,
     rowHashes: written.map(x => x.row_hash),
     paperRef, by: actor.username,
+    photo: photo ? { key: photo.key, sha256: photo.sha256, bytes: photo.bytes } : null,
   });
 
   return json({
     ok: true, signed: complete, rider: r.name,
     recorded: written.length, roles: written.map(x => x.role),
+    sheet: photo ? { sha256: photo.sha256, bytes: photo.bytes } : null,
   });
 }
 

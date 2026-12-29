@@ -111,6 +111,20 @@ export async function assess(env) {
     paperSignatures = r?.paper || 0;
   }
 
+  // Photographs of signed sheets. Unlike the archive JSON, the purge can
+  // reach these — the row records the key — so it deletes them rather than
+  // leaving a picture of somebody's signed indemnity in a bucket after the
+  // record that explained it is gone.
+  let photos = 0;
+  if (due.length) {
+    const marks3 = due.map(() => '?').join(',');
+    const r = await env.DB.prepare(
+      `SELECT COUNT(DISTINCT photo_key) AS n FROM signature
+        WHERE booking_id IN (${marks3}) AND photo_key IS NOT NULL`)
+      .bind(...due.map(b => b.id)).first();
+    photos = r?.n || 0;
+  }
+
   // IP addresses sit in the login-failure log. The published policy covers
   // booking data and says nothing about these, so they are reported, never cut.
   const oldestLogin = await env.DB.prepare(
@@ -124,7 +138,7 @@ export async function assess(env) {
     minorUntilAge: MINOR_UNTIL_AGE,
     due,
     held,
-    counts: { due: due.length, held: held.length, eventLog: logRows, signatures, paperSignatures },
+    counts: { due: due.length, held: held.length, eventLog: logRows, signatures, paperSignatures, photos },
     notes: [
       signatures
         ? `${signatures} signed ${signatures === 1 ? 'waiver goes' : 'waivers go'} with ${due.length === 1 ? 'this booking' : 'these bookings'}. These are the park's own evidence in a claim, and once purged they are gone from D1. Any copy in the waiver archive bucket has to be removed there separately.`
@@ -135,6 +149,9 @@ export async function assess(env) {
       // purge quietly turns a kept record into an unfindable one.
       paperSignatures
         ? `${paperSignatures} of ${signatures === 1 ? 'them was' : 'those were'} signed on paper. Purging removes this record of ${paperSignatures === 1 ? 'that sheet' : 'those sheets'}, but not the ${paperSignatures === 1 ? 'sheet' : 'sheets'} themselves. Pull ${paperSignatures === 1 ? 'it' : 'them'} from the folder and destroy ${paperSignatures === 1 ? 'it' : 'them'} too, or the park is holding personal information it can no longer find.`
+        : null,
+      photos
+        ? `${photos} ${photos === 1 ? 'photograph' : 'photographs'} of ${photos === 1 ? 'a signed sheet' : 'signed sheets'} will be deleted from the waiver bucket with ${photos === 1 ? 'it' : 'them'}. That part is automatic; the paper in the folder is not.`
         : null,
       oldestLogin?.n
         ? `${oldestLogin.n} failed admin login ${oldestLogin.n === 1 ? 'record holds an IP address' : 'records hold IP addresses'}, oldest ${String(oldestLogin.oldest).slice(0, 10)}. Not covered by the published policy, so nothing here touches them.`
@@ -169,6 +186,22 @@ export async function purge(env, { dryRun = isDryRun(env) } = {}) {
   // signature has a foreign key onto rider, and rider one onto booking, so
   // they go innermost first. A waiver is the most sensitive thing this table
   // holds, and the policy at /legal#data is what says when it goes.
+  // The keys have to be read BEFORE the rows that hold them are deleted,
+  // or the objects become unreachable orphans — a picture of somebody's
+  // signed indemnity, kept past its retention period, with nothing left in
+  // the database to say what it is. Deleting the object first instead would
+  // risk the opposite: a row citing a photo that is already gone.
+  let photos = 0;
+  if (env.WAIVERS) {
+    const { results: keys } = await env.DB.prepare(
+      `SELECT DISTINCT photo_key FROM signature
+        WHERE booking_id IN (${marks}) AND photo_key IS NOT NULL`).bind(...ids).all();
+    for (const k of keys || []) {
+      try { await env.WAIVERS.delete(k.photo_key); photos++; }
+      catch { /* an object we cannot delete must not stop the purge */ }
+    }
+  }
+
   const signatures = await env.DB.prepare(
     `DELETE FROM signature WHERE booking_id IN (${marks})`).bind(...ids).run();
   const people = await env.DB.prepare(
@@ -182,6 +215,7 @@ export async function purge(env, { dryRun = isDryRun(env) } = {}) {
           JSON.stringify({ cutoff: report.cutoff, bookings: ids.length,
                            riders: people.meta?.changes ?? 0,
                            signatures: signatures.meta?.changes ?? 0,
+                           photos,
                            held: report.held.length }),
           new Date().toISOString()).run();
 
@@ -189,6 +223,7 @@ export async function purge(env, { dryRun = isDryRun(env) } = {}) {
     bookings: books.meta?.changes ?? ids.length,
     riders: people.meta?.changes ?? 0,
     signatures: signatures.meta?.changes ?? 0,
+    photos,
     eventLog: logs.meta?.changes ?? 0,
   };
   return report;

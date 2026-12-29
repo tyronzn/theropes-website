@@ -74,7 +74,8 @@ src/waiver.js    reads and hashes the clause text from public/waiver.html
 src/email.js     Resend
 schema.sql       D1 tables and seed rates
 migrations/      002 accounts, 003 telegram, 004 riders, 005 check-in,
-                 ... 012 signatures, 013 notice, 014 marketing, 015 paper
+                 ... 012 signatures, 013 notice, 014 marketing, 015 paper,
+                 016 paper photo
 src/checkin.js   check-in: tokens, QR, and the one place that says yes or no
 ```
 
@@ -1073,6 +1074,66 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     refused with **nothing written and the riders left unsigned**; tampering
     with `medium` or `recorded_by` is caught by the verifier and restoring the
     value clears it; and the electronic path still signs, now at v2.
+
+34. **The sheet itself is in the record now.** 2026-12-29. Migration
+    `016_paper_photo.sql`, `uploadPaperSheet` and `readPaperSheet` in
+    `src/signing.js`, `POST`/`GET /api/admin/riders/:id/paper-sheet`, and a
+    camera field in the day sheet's paper panel.
+
+    Item 33 recorded that a named staff member had *seen* a signed form. If
+    the folder was lost, the park had an attestation and nothing else. A
+    photo puts the actual mark in the record.
+
+    **The digest is what makes it evidence.** The Worker takes a SHA-256 over
+    the bytes it stored — never one supplied by the client, which would pin
+    nothing — and writes it into the signature row, whose `row_hash` covers
+    it. So the row says which image was filed, and swapping the object in the
+    bucket afterwards is detectable by anyone holding the row. Tested: a
+    swapped photo and a deleted one both fail `--photos` with exit 1, while
+    the row hashes still pass, which is the right separation — the row was
+    not touched, the picture was.
+
+    **It had to go up before the record, not with it.** A signature row is
+    append-only, so there is no later `UPDATE` that could attach a photo to a
+    record already written. Hence two calls: the photo first, then the record
+    citing it, which reads the digest back off the stored object. The key is
+    derived from the rider, so a retry overwrites and an abandoned upload
+    leaves at most one object.
+
+    **Metadata is not in the query string.** The gallery puts captions there
+    (item 19), but these fields are a rider's name and their guardian's, and
+    request URLs are logged. So the photo is the body and the record stays a
+    JSON POST — unlike the gallery, which streams `request.body` straight to
+    R2 and never buffers. Here the bytes must be read to be hashed, which is
+    the entire point; a shrunk one-page photo is small enough for that.
+
+    **The bucket is `theropes-waivers`, not `theropes-gallery`.** That one is
+    served to the public at `/media/<key>`. These are read only through the
+    admin session gate, `private, no-store`, and a rider's own ticket token
+    cannot reach them — it is forwardable. Verified: 401 with no session, 404
+    on `/media/`.
+
+    `hash_version` went to **3** (photo_key, photo_sha256), which is the
+    mechanism from item 33 doing its job a day later. `photo_bytes` is
+    deliberately not hashed: the digest already pins the content.
+
+    **Retention deletes the photos.** This is the one place the purge now
+    reaches into R2, and it reads the keys *before* deleting the rows that
+    hold them — the other order leaves an unreachable photo of somebody's
+    signed indemnity in a bucket with nothing left to say what it is. The
+    archive JSON is unchanged and still needs clearing by hand; the report
+    says which is which. Tested with the purge armed locally against a
+    backdated booking: rows gone, both objects gone, `{"photos":2}` in the
+    log, then disarmed again.
+
+    A record with no photo still works and the verifier says so plainly —
+    *no photo of the sheet, the attestation is all there is*. The day sheet
+    distinguishes the two: **on paper · see sheet** against **on paper, no
+    photo**.
+
+    `medium` stays `'paper'`. A photo of a sheet taken by staff is better
+    evidence than the attestation alone, and still not a mark made on the
+    rider's own device at a link only they were sent.
 
 ## Conventions
 

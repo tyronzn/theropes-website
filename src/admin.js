@@ -26,7 +26,7 @@ import { assess } from './retention.js';
 import { decideBooking, cancelBooking } from './bookingops.js';
 import { createInvite, registerWebhook, webhookStatus } from './telegram.js';
 import { listGallery, uploadPhoto, deletePhoto, movePhoto, updatePhoto } from './gallery.js';
-import { recordPaperSignature } from './signing.js';
+import { recordPaperSignature, uploadPaperSheet, readPaperSheet } from './signing.js';
 import { connectUrl as igConnect, callback as igCallback, status as igStatus,
          disconnect as igDisconnect, refreshToken as igRefreshToken,
          refreshFeed as igRefreshFeed } from './instagram.js';
@@ -456,7 +456,9 @@ async function day(env, url) {
       `SELECT r.id,r.booking_id,r.position,r.name,r.dob,r.minor,r.indemnity_status,
               r.marketing_consent,r.checked_in_at,
               (SELECT s.medium FROM signature s
-                WHERE s.rider_id = r.id AND s.role = 'participant') AS sig_medium
+                WHERE s.rider_id = r.id AND s.role = 'participant') AS sig_medium,
+              (SELECT s.photo_key FROM signature s
+                WHERE s.rider_id = r.id AND s.role = 'participant') AS sig_photo
          FROM rider r WHERE r.booking_id IN (${marks})
         ORDER BY r.booking_id,r.position`).bind(...bookings.map(b => b.id)).all();
     const byBooking = new Map();
@@ -697,6 +699,13 @@ export async function handleAdmin(env, request, url) {
   // write a signature row and roll a rider up to signed.
   const paper = p.match(/^\/api\/admin\/riders\/([\w-]+)\/paper-waiver$/);
   if (paper && m === 'POST') return recordPaperSignature(env, request, paper[1], actor);
+
+  // The photograph of the sheet. POST puts it in the private WAIVERS bucket
+  // and must happen before the record that cites it; GET reads it back, and
+  // only here — it is never served from /media/<key> like a gallery photo.
+  const sheet = p.match(/^\/api\/admin\/riders\/([\w-]+)\/paper-sheet$/);
+  if (sheet && m === 'POST') return uploadPaperSheet(env, request, sheet[1], actor);
+  if (sheet && m === 'GET') return readPaperSheet(env, sheet[1]);
   if (p === '/api/admin/pending' && m === 'GET') return pending(env);
   if (p === '/api/admin/bookings' && m === 'GET') return bookings(env, url);
   if (p === '/api/admin/retention' && m === 'GET') return json(await assess(env));

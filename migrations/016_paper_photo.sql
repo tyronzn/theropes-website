@@ -1,0 +1,35 @@
+-- A photograph of the sheet that was signed on paper.
+--
+-- Migration 015 let staff record a paper form, but the record was only ever a
+-- named person saying they had seen one. The mark itself stayed in a folder,
+-- and if the folder was lost the park had an attestation and nothing else.
+-- A photo puts the actual signature in the record.
+--
+-- It is NOT the same as an electronic signature and medium stays 'paper':
+-- a photo is still taken by staff, of a sheet, rather than a mark made on the
+-- rider's own device at a link only they were sent. It is better evidence
+-- than the attestation alone, which is all this claims.
+--
+--   photo_key     where it lives in the WAIVERS bucket. That bucket is
+--                 private and is never served at /media/<key> like the
+--                 gallery — a photograph of somebody's signed indemnity has
+--                 no business behind a public route. It is read back only
+--                 through the admin session gate.
+--   photo_sha256  computed by the Worker over the bytes it actually stored,
+--                 never taken from the client. This is what makes the photo
+--                 evidence rather than decoration: the digest is covered by
+--                 row_hash, so swapping the object in the bucket afterwards
+--                 is detectable by anyone holding the row.
+--   photo_bytes   deliberately not hashed. The digest already pins the
+--                 content; the size is for the admin screen and for billing.
+--
+-- One sheet can carry both the participant and the guardian signature, so
+-- both rows of a recording point at the same object and the same digest.
+--
+-- hash_version 3 appends photo_key and photo_sha256. v1 rows hash the
+-- original fourteen fields, v2 adds the paper columns, v3 adds these two.
+-- Appended, never reordered, so every row already written still verifies
+-- against the layout it was stored with — see 015 for why that matters.
+ALTER TABLE signature ADD COLUMN photo_key    TEXT;
+ALTER TABLE signature ADD COLUMN photo_sha256 TEXT;
+ALTER TABLE signature ADD COLUMN photo_bytes  INTEGER;

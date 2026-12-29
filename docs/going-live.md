@@ -226,8 +226,36 @@ It is recorded as `medium = 'paper'` against the name of the staff member who
 filed it, everywhere it is shown — the day sheet, the verifier, the event log.
 A paper record is a named person attesting that they saw a signed sheet, which
 is weaker than a mark drawn on the rider's own device, and nothing in this
-project pretends otherwise. **Keep the sheets.** They are the signature; the
-row only says where to find them.
+project pretends otherwise.
+
+#### Photograph the sheet
+
+The panel has a **Photo of the sheet** field, which opens the back camera on a
+phone. Use it. Without a photo the record is the attestation and nothing else,
+and if the folder is lost the park has a staff member's word; with one, the
+actual signature is in the record and the day sheet shows *see sheet* beside
+that rider.
+
+The photo goes in the private **`theropes-waivers`** bucket — never the
+gallery bucket, which is served to anyone at `/media/<key>`. It is read back
+only through the admin session gate, uncached, and a rider's own ticket link
+cannot reach it either; that link is forwardable.
+
+The Worker takes a **SHA-256 of the bytes it stored** and writes it into the
+signature row, whose own `row_hash` covers it. So the row pins which image was
+filed, and swapping the object in the bucket afterwards is detectable:
+
+```powershell
+node scripts/verify-signatures.mjs --remote --photos
+```
+
+That pulls each filed sheet and checks it against its digest. Without
+`--photos` the run only checks the rows, which is faster and what you want on
+a schedule.
+
+**Keep the paper too.** The photo is a copy; the sheet is the original, and it
+is the one a court would ask for. When a record is purged, the photo goes with
+it automatically — the sheet in the folder does not.
 
 The printed panel carries the **form version**, read from the same
 `<meta name="waiver-version">` that `src/waiver.js` hashes, so a sheet signed
