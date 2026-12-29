@@ -137,8 +137,28 @@ not.
 
 ### 3a. Build the template
 
-**Templates → New template.** Upload the waiver PDF from
-`~/Downloads/The Ropes/`.
+**Templates → New template.** Upload **`docs/the-ropes-waiver.pdf`**.
+
+That file is generated from `public/waiver.html`, the one web home of the
+waiver, so the signed form and the published page carry the same words and
+cannot drift apart. It is five pages: the risk notice, clauses 1 to 6, the
+parent/guardian consent, and a final signing page with the six fields below
+and both signature blocks. **Clause 4's under-the-influence declaration is
+already in it** — that was the outstanding amendment.
+
+To rebuild it after editing the waiver page, serve the site and print the
+page to PDF:
+
+```powershell
+npx wrangler dev --port 8808 --local
+```
+
+```powershell
+& "C:\Program Files\Google\Chrome\Application\chrome.exe" --headless --disable-gpu --no-pdf-header-footer --virtual-time-budget=12000 --print-to-pdf="$PWD\docs\the-ropes-waiver.pdf" "http://127.0.0.1:8808/waiver"
+```
+
+The `@media print` block in `public/waiver.html` is what turns the dark site
+page into a black-on-white A4 form; the signing page exists only in print.
 
 Two signing roles, named exactly:
 
@@ -196,7 +216,7 @@ Sign in, approve. The redirect will land on a page that does nothing — that is
 fine, the consent is recorded. For production, the same URL on
 `account.docusign.com`.
 
-### 3d. Set the six values
+### 3d. Set the seven values
 
 ```
 npx wrangler secret put DOCUSIGN_INTEGRATION_KEY
@@ -205,6 +225,14 @@ npx wrangler secret put DOCUSIGN_ACCOUNT_ID
 npx wrangler secret put DOCUSIGN_PRIVATE_KEY
 npx wrangler secret put DOCUSIGN_TEMPLATE_ID
 npx wrangler secret put DOCUSIGN_BASE_URI
+npx wrangler secret put DOCUSIGN_WEBHOOK_SECRET
+```
+
+`DOCUSIGN_WEBHOOK_SECRET` is yours to invent — a long random string. Generate
+one and keep it to paste into the DocuSign console in 3e:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
 `DOCUSIGN_BASE_URI` is `https://demo.docusign.net` while you are testing and
@@ -212,17 +240,33 @@ npx wrangler secret put DOCUSIGN_BASE_URI
 page. The code picks the matching auth host from it automatically, so there is
 no separate demo switch to remember.
 
-### 3e. The Connect webhook
+### 3e. The Connect webhook — and it must be signed
 
-The envelope asks for its own notifications, so there is nothing to configure
-in the DocuSign console for this to work. Signed and declined events land at:
+Signed and declined events land at:
 
 ```
 https://theropes.co.za/api/webhooks/docusign
 ```
 
-That is what moves a rider from `sent` to `signed`, which is what the check-in
-gate reads.
+That is what moves a rider from `sent` to `signed`, and `signed` is the only
+thing the check-in gate will accept. So this route decides who gets on the
+water, and **it refuses anything it cannot verify.**
+
+In the DocuSign console, under **Settings → Connect**, open the configuration
+and turn on **"Include HMAC Signature"**, then add the same string you set as
+`DOCUSIGN_WEBHOOK_SECRET` as the HMAC key. DocuSign then signs every delivery
+and the Worker checks it.
+
+> This **fails closed, including when the secret is unset.** Until both sides
+> have the key, every delivery is refused with 403 and logged as
+> `indemnity_webhook_refused` with the reason. If riders stay `sent` after
+> they have plainly signed, look there first — the two keys do not match, or
+> HMAC is not switched on.
+>
+> The reason it fails closed rather than open: without a signature check,
+> anyone who can post JSON to that URL can mark any rider as signed, and the
+> gate would then wave through somebody who has signed nothing. A refused
+> delivery costs a re-send; a forged one costs the indemnity.
 
 ### 3f. Retention — the bit the console owns
 

@@ -20,6 +20,66 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800&family=Archivo:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/brand.css">
+<style>
+/* ---------------------------------------------------------------- print
+   The signed waiver and the web waiver are the same words; only the
+   rendering differs, so there is no second copy of the clauses to drift.
+   This is also what produces the PDF uploaded as the DocuSign template
+   (docs/the-ropes-waiver.pdf) - see docs/going-live.md section 3. */
+.signblock{display:none}
+
+@media print{
+  @page{size:A4;margin:16mm 14mm}
+
+  /* Ink on paper, not the site's ground. */
+  html,body{background:#fff!important;color:#000!important}
+  body{font-size:9.6pt;line-height:1.45}
+
+  /* Everything that is navigation or marketing comes off the page. */
+  .nav,.nav-drawer,.band,footer,.sec-head{display:none!important}
+  main,section,.wrap{padding:0!important;margin:0!important;max-width:none!important;background:#fff!important}
+
+  h1,h2,h3,p,span,li,summary b,.statement{color:#000!important}
+  .risk-sub,.sf label{color:#333!important}
+  a{color:#000!important;text-decoration:none}
+  .risk-h svg{stroke:#000!important}
+
+  /* Every clause prints, whether or not its card was open on screen. */
+  .wcard{break-inside:avoid;border:0;border-bottom:1px solid #ccc;padding:0 0 6pt;margin:0 0 7pt;background:#fff!important}
+  .wcard>.wbody{display:block!important}
+  /* On screen a card header is blush on near-black with a +/- affordance.
+     On paper that prints as a solid dark bar, so it becomes a plain rule,
+     and the expand marker goes - there is nothing to expand on paper. */
+  /* 3pt of left padding because the condensed italic face overhangs its box;
+     flush at the margin it clips the first glyph ("1." prints as "f."). */
+  .wcard>summary{background:#fff!important;color:#000!important;padding:0 0 2pt 3pt;
+    font-size:10.5pt;border-bottom:1px solid #000;margin-bottom:4pt;list-style:none;cursor:auto}
+  .wcard>summary::after{content:""!important;display:none}
+  .wcard>summary::-webkit-details-marker{display:none}
+  .waiver-grid{display:block!important}
+
+  .risk{border:1px solid #666;padding:7pt;margin:0 0 9pt;break-inside:avoid;background:#fff!important}
+  .risk-cols{display:block!important}
+  .risk-sub{background:#fff!important;color:#000!important;padding:0;font-size:9.6pt;
+    border-bottom:1px solid #000;display:block;margin-bottom:5pt}
+  .risk-cols li::before{color:#000!important}
+  .statement{font-weight:700;border-top:1px solid #999;margin-top:5pt;padding-top:5pt}
+
+  ol{margin:3pt 0 0;padding-left:0;list-style:none}
+  li{display:flex;gap:7pt;margin:0 0 2.5pt;break-inside:avoid}
+  li>i{font-style:normal;font-weight:700;min-width:26pt;color:#000!important}
+
+  /* The signing panel: only here, and it starts its own page. */
+  .signblock{display:block!important;break-before:page;padding-top:2pt}
+  .signblock h3{font-size:11pt;margin:9pt 0 5pt;border-bottom:1.5px solid #000;padding:0 0 2pt 3pt}
+  .sdec{margin:0 0 7pt;font-size:9.4pt}
+  .sg{display:grid;grid-template-columns:1fr 1fr;gap:5pt 16pt}
+  .sg2{display:grid;grid-template-columns:1fr 1fr;gap:9pt 16pt;margin-bottom:4pt}
+  .sf label{display:block;font-size:7.6pt;letter-spacing:.06em;text-transform:uppercase}
+  .sf span{display:block;border-bottom:1px solid #000;height:17pt}
+  .sg2 .sf span{height:26pt}
+}
+</style>
 </head>
 <body>
 
@@ -178,6 +238,47 @@
     </div>
 
     <p style="margin-top:24px;font-size:14px;color:var(--mute)">This page reproduces The Ropes Liability Waiver &amp; Indemnity Form for reference. The signed form is the binding document.</p>
+
+    <!-- Print only. The screen page is the reading copy; this panel is what
+         makes the printed sheet a form that can be signed, and it carries the
+         six field labels the DocuSign template places its tabs on. Changing a
+         label here means changing it in src/docusign.js too. -->
+    <div class="signblock">
+      <h3>Participant details</h3>
+      <div class="sg">
+        <div class="sf"><label>Booking reference</label><span data-tab="booking_ref"></span></div>
+        <div class="sf"><label>Session</label><span data-tab="session_slot"></span></div>
+        <div class="sf"><label>Riders on booking</label><span data-tab="riders"></span></div>
+        <div class="sf"><label>Mobile number</label><span data-tab="phone"></span></div>
+        <div class="sf"><label>Date of birth</label><span data-tab="dob"></span></div>
+        <div class="sf"><label>Emergency contact</label><span data-tab="emergency_contact"></span></div>
+      </div>
+
+      <h3>Declaration</h3>
+      <p class="sdec">I have read, understood and agree to the Liability Waiver &amp;
+      Indemnity Form set out above, including the declarations at clause 4 that I am
+      physically fit, that I am not under the influence of alcohol, drugs or
+      impairing medication, and that I will not ride after consuming alcohol during
+      my visit.</p>
+
+      <div class="sg2">
+        <div class="sf"><label>Participant full name</label><span></span></div>
+        <div class="sf"><label>Signature</label><span></span></div>
+        <div class="sf"><label>Date</label><span></span></div>
+      </div>
+
+      <h3>Parent or guardian &mdash; required for any participant under 18</h3>
+      <p class="sdec">I am the parent or legal guardian of the participant named above.
+      I consent to their participation, I agree to this form on their behalf and on my
+      own, and I confirm I will be present at the park for the session.</p>
+
+      <div class="sg2">
+        <div class="sf"><label>Parent / guardian full name</label><span></span></div>
+        <div class="sf"><label>Relationship</label><span></span></div>
+        <div class="sf"><label>Signature</label><span></span></div>
+        <div class="sf"><label>Date</label><span></span></div>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -208,5 +309,12 @@
   </div>
 </footer>
 <script src="/nav.js"></script>
+<script>
+// Chrome's print pipeline keeps a closed <details> collapsed in some versions;
+// the print CSS also forces .wbody visible, so either mechanism is enough.
+addEventListener('beforeprint', () => {
+  document.querySelectorAll('details').forEach(d => d.open = true);
+});
+</script>
 </body>
 </html>

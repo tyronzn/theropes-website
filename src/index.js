@@ -1,6 +1,6 @@
 import { Slot } from './slot.js';
 import { provider } from './payments/index.js';
-import { sendIndemnity, parseConnectEvent } from './docusign.js';
+import { sendIndemnity, parseConnectEvent, verifyConnect } from './docusign.js';
 import { newToken, qrSvg, checkinLink, ticket as readTicket } from './checkin.js';
 import { send, confirmationHtml } from './email.js';
 import { handleAccount, verifyLink, sweepAccountTokens } from './account.js';
@@ -291,7 +291,21 @@ async function paymentWebhook(env, request) {
 }
 
 async function docusignWebhook(env, request) {
-  const body = await request.json();
+  // Raw text, not request.json(): the HMAC is over the exact bytes sent.
+  const raw = await request.text();
+
+  // Fail closed. Anyone who can reach this route could otherwise mark a rider
+  // as signed, and the check-in gate would wave through someone who has
+  // signed nothing.
+  const check = await verifyConnect(env, request, raw);
+  if (!check.ok) {
+    await log(env, null, 'indemnity_webhook_refused', { reason: check.reason });
+    return json({ error: 'forbidden' }, 403);
+  }
+
+  let body;
+  try { body = JSON.parse(raw); } catch { return json({ error: 'bad json' }, 400); }
+
   const { envelopeId, signed, declined } = parseConnectEvent(body);
   if (!envelopeId) return json({ received: true });
   const status = signed ? 'signed' : declined ? 'declined' : 'sent';

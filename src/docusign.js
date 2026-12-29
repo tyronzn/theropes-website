@@ -114,6 +114,43 @@ export async function sendIndemnity(env, booking, rider) {
   return (await res.json()).envelopeId;
 }
 
+/**
+ * Verify a DocuSign Connect message.
+ *
+ * Connect signs the raw body with HMAC-SHA256 and sends it base64 in
+ * `X-DocuSign-Signature-1`; while a key is being rotated it sends `-2` and
+ * `-3` as well, so any one matching is enough.
+ *
+ * This **fails closed**, including when no secret is configured. An
+ * unverified Connect message can set a rider to `signed`, which is the one
+ * thing the check-in gate exists to prevent, so refusing every message and
+ * saying so in the log is better than trusting an unsigned one. The refusal
+ * is recorded, so a misconfigured secret shows up as refusals rather than as
+ * silence.
+ *
+ * The body must be the raw text. Re-serialising parsed JSON would change the
+ * bytes and the HMAC with them.
+ */
+export async function verifyConnect(env, request, raw) {
+  const secret = env.DOCUSIGN_WEBHOOK_SECRET;
+  if (!secret) return { ok: false, reason: 'no DOCUSIGN_WEBHOOK_SECRET set' };
+
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw));
+  const expected = btoa(String.fromCharCode(...new Uint8Array(mac)));
+
+  let sent = false;
+  for (let i = 1; i <= 3; i++) {
+    const given = request.headers.get(`x-docusign-signature-${i}`);
+    if (!given) continue;
+    sent = true;
+    if (given.trim() === expected) return { ok: true };
+  }
+  return { ok: false, reason: sent ? 'signature did not match' : 'no signature header' };
+}
+
 export function parseConnectEvent(body) {
   const status = body?.data?.envelopeSummary?.status || body?.status;
   return {

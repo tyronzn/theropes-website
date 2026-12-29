@@ -100,9 +100,10 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
    `/api/availability`, `/api/bookings`, then redirect to `redirectUrl`.
 2. **Create the D1 database** and paste the id into `wrangler.toml`.
 3. **Set the secrets** (see README) — none are committed.
-4. **DocuSign template.** The waiver PDF needs uploading as a template with tab
-   labels: `booking_ref`, `session_slot`, `riders`, `phone`, `dob`,
-   `emergency_contact`, and roles `Participant` / `ParentGuardian`. One
+4. **DocuSign template.** `docs/the-ropes-waiver.pdf` is the file to upload,
+   and it is **generated from `public/waiver.html`** by printing that page —
+   see item 27. Tab labels: `booking_ref`, `session_slot`, `riders`, `phone`,
+   `dob`, `emergency_contact`, and roles `Participant` / `ParentGuardian`. One
    envelope goes out **per rider** (item 15), so `dob` and `emergency_contact`
    carry that rider's own values while `riders` stays the party size. No
    secrets are set, so `sendIndemnity` fails into the log today.
@@ -157,11 +158,15 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
    Clause 4 now carries the **under-the-influence declaration** (4.1 fitness
    unchanged, 4.2 not impaired, 4.3 will not ride after drinking and no refund
    if stopped), written 2026-12-27 because `legal.html#conduct` published an
-   alcohol rule that the signed form did not cover. The web copy is done.
-   **The PDF is not** — `docs/waiver-amendment-2026-12-27.md` holds the exact
-   wording and says what must not change with it: no clause is renumbered, so
+   alcohol rule that the signed form did not cover.
+
+   **Both copies now carry it.** The PDF is no longer maintained by hand:
+   `docs/the-ropes-waiver.pdf` is printed from this very page (item 27), so
+   clause 4 reached it the moment the page had it. No clause is renumbered, so
    5, 6 and the guardian block still match an already-signed form, and no new
-   DocuSign tab is needed. Delete that file once the PDF is reissued.
+   DocuSign tab is needed. `docs/waiver-amendment-2026-12-27.md` is kept only
+   until Tyron confirms the generated PDF is the form he will use; it records
+   the wording that had to be folded in.
 9. **Policy gaps — none left open.** Every clause on `legal.html` is either
    something the site already published or a rule Tyron set directly.
 
@@ -779,6 +784,51 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     fine under a Googlebot user agent, and "Last read" still empty. A live
     inspection answered **"URL is available to Google"**. Details and the
     exact TXT value are in `docs/going-live.md` §5.
+
+27. **The waiver PDF is printed from the waiver page.** 2026-12-29. There is
+    no second copy of the clause wording to drift: `public/waiver.html` is the
+    one home (item 8), and `docs/the-ropes-waiver.pdf` is that page rendered
+    through a `@media print` block to black-on-white A4.
+
+    The page's own styling fights print in ways worth knowing. A clause header
+    is blush on near-black with a `+`/`−` affordance, which prints as a solid
+    dark bar with an expand marker on a form nobody can expand, so print turns
+    it into a plain rule and drops the marker. The condensed italic face
+    overhangs its box, so flush at the margin it **clips the first glyph** —
+    "1." printed as "f." until 3pt of left padding went on. And a closed
+    `<details>` must still print, so the CSS forces `.wbody` visible *and* a
+    `beforeprint` handler opens every card; either alone would do, and Chrome
+    has been inconsistent about which.
+
+    The last page is a **signing panel that exists only in print**: the six
+    DocuSign field labels, the participant declaration naming clause 4, and
+    both signature blocks. Its labels and `src/docusign.js` must agree.
+
+    Rebuild instructions are in `docs/going-live.md` section 3a.
+
+28. **The DocuSign Connect webhook is verified, and fails closed.** 2026-12-29.
+    It previously did **no verification at all** — any POST to
+    `/api/webhooks/docusign` could set a rider to `signed`, which is the one
+    thing the check-in gate (item 16) exists to prevent. `DOCUSIGN_WEBHOOK_SECRET`
+    was already declared in `wrangler.toml`; no code ever read it.
+
+    `verifyConnect()` checks DocuSign's HMAC-SHA256 over the **raw body**
+    (`request.text()`, never re-serialised JSON — that would change the bytes),
+    base64, in `X-DocuSign-Signature-1`, also accepting `-2` and `-3` during
+    key rotation.
+
+    **An unset secret refuses everything**, rather than falling back to trust.
+    A refusal is logged as `indemnity_webhook_refused` with its reason, so a
+    mismatch shows up as refusals instead of silence. The trade is deliberate:
+    a refused delivery costs a re-send, a forged one costs the indemnity.
+
+    Tested: no header 403, wrong signature 403, correct signature 200, correct
+    signature with the body swapped afterwards 403, and rotation header `-2`
+    200.
+
+    This also means the DocuSign console now owns something it did not before
+    — "Include HMAC Signature" must be switched on there with the same key.
+    `docs/going-live.md` section 3e says so.
 
 ## Conventions
 
