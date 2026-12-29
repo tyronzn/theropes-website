@@ -33,6 +33,10 @@ const TYPES = {
 };
 const MAX_BYTES = 8 * 1024 * 1024;
 
+/** A calendar day and nothing else — this string is interpolated nowhere but
+ *  a bound parameter, and is compared against booking.slot_date. */
+const isDay = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+
 /* ----------------------------------------------------------------- public */
 
 /** The running order, for /gallery. Captions and alt text come with it. */
@@ -72,7 +76,7 @@ export async function serveMedia(env, request, key) {
 export async function listGallery(env) {
   const { results } = await env.DB.prepare(
     `SELECT id, key, caption, alt, position, content_type, bytes, width, height,
-            created_at, created_by
+            created_at, created_by, taken_on
        FROM gallery ORDER BY position, created_at`).all();
   return json({ photos: results, bucket: !!env.MEDIA });
 }
@@ -112,10 +116,11 @@ export async function uploadPhoto(env, request, url, actor) {
   const next = await env.DB.prepare('SELECT COALESCE(MAX(position), 0) + 1 AS n FROM gallery').first();
 
   await env.DB.prepare(
-    `INSERT INTO gallery (id,key,caption,alt,position,content_type,bytes,width,height,created_at,created_by)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+    `INSERT INTO gallery (id,key,caption,alt,position,content_type,bytes,width,height,created_at,created_by,taken_on)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(id, key, p.get('caption') || null, p.get('alt') || null, next.n, type, bytes,
-          Number(p.get('w')) || null, Number(p.get('h')) || null, now(), actor.username).run();
+          Number(p.get('w')) || null, Number(p.get('h')) || null, now(), actor.username,
+          isDay(p.get('taken')) ? p.get('taken') : null).run();
 
   return json({ ok: true, id, key, url: `/media/${key}`, bytes });
 }
@@ -159,9 +164,61 @@ export async function updatePhoto(env, id, request) {
   const row = await env.DB.prepare('SELECT id FROM gallery WHERE id=?').bind(id).first();
   if (!row) return json({ error: 'no such photo' }, 404);
 
-  await env.DB.prepare('UPDATE gallery SET caption=?, alt=? WHERE id=?')
-    .bind((body.caption || '').trim() || null, (body.alt || '').trim() || null, id).run();
+  // taken_on is editable: EXIF is often missing or wrong, and a date nobody
+  // can correct would quietly point the guard at the wrong day's riders.
+  await env.DB.prepare('UPDATE gallery SET caption=?, alt=?, taken_on=? WHERE id=?')
+    .bind((body.caption || '').trim() || null, (body.alt || '').trim() || null,
+          isDay(body.takenOn) ? body.takenOn : null, id).run();
   return json({ ok: true });
+}
+
+/**
+ * Who was at the park on a given day, and whether they agreed to appear.
+ *
+ * This is the whole of the gallery guard, and its limits matter more than
+ * what it does. Nothing links a photograph to the people in it — there is no
+ * tagging and no face recognition, and adding face recognition would be
+ * biometric processing under POPIA, a far larger thing than this problem
+ * needs. So this cannot tell anyone whether a particular rider is in a
+ * particular photo.
+ *
+ * What it can do is name the people who were on the water when the shutter
+ * went, and who have not agreed to be published. That turns "did anyone here
+ * say no?" from a question nobody can answer into a short list to look at.
+ * It is a prompt, never a clearance.
+ *
+ * Only an explicit 1 counts as agreement (item 32): never-asked and declined
+ * both mean do not post it, and they are reported apart because the fix
+ * differs — one of them can still be asked.
+ */
+export async function consentForDay(env, url) {
+  const date = url.searchParams.get('date');
+  if (!isDay(date)) return json({ error: 'date must be YYYY-MM-DD' }, 400);
+
+  const { results } = await env.DB.prepare(
+    `SELECT r.name, r.position, r.marketing_consent, r.checked_in_at, b.id AS booking_id
+       FROM rider r JOIN booking b ON b.id = r.booking_id
+      WHERE b.slot_date = ?
+        AND b.status IN ('confirmed','paid')
+      ORDER BY b.slot_hour, r.position`).bind(date).all();
+
+  const withheld = (results || [])
+    .filter(r => r.marketing_consent !== 1)
+    .map(r => ({
+      name: r.name,
+      booking: r.booking_id,
+      answered: r.marketing_consent === 0,   // asked and said no, vs never asked
+      rode: !!r.checked_in_at,
+    }));
+
+  return json({
+    date,
+    riders: (results || []).length,
+    agreed: (results || []).filter(r => r.marketing_consent === 1).length,
+    declined: withheld.filter(r => r.answered).length,
+    notAsked: withheld.filter(r => !r.answered).length,
+    withheld,
+  });
 }
 
 async function logIt(env, kind, detail, actor) {

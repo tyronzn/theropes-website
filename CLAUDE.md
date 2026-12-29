@@ -75,7 +75,7 @@ src/email.js     Resend
 schema.sql       D1 tables and seed rates
 migrations/      002 accounts, 003 telegram, 004 riders, 005 check-in,
                  ... 012 signatures, 013 notice, 014 marketing, 015 paper,
-                 016 paper photo
+                 016 paper photo, 017 gallery date
 src/checkin.js   check-in: tokens, QR, and the one place that says yes or no
 ```
 
@@ -1134,6 +1134,55 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     `medium` stays `'paper'`. A photo of a sheet taken by staff is better
     evidence than the attestation alone, and still not a mark made on the
     rider's own device at a link only they were sent.
+
+35. **The gallery warns before it publishes somebody who said no.** 2026-12-29.
+    Migration `017_gallery_taken_on.sql`, `consentForDay` in `src/gallery.js`,
+    `GET /api/admin/consent-day`, and a guard on every tile in the admin
+    gallery tab.
+
+    Item 32 made marketing consent a real, withdrawable, per-rider answer.
+    Nothing then **used** it. Photos went up from the Gallery tab with no
+    reference to it at all, so the consent was collected honestly and then
+    ignored, which is arguably worse than not asking.
+
+    **The limits are the design.** Nothing in this project links a photo to
+    the people in it, and the fix for that is not face recognition — that is
+    biometric processing under POPIA and a far bigger undertaking than the
+    problem needs. So the guard cannot say whether a given rider is in a
+    given photo, and it says so on screen, every time: *this does not mean
+    they are in this photo — nothing here knows who is.*
+
+    What it can do is name who was on the water when the shutter went. With
+    `taken_on` set, the tile reads **"2 of 3 riders on Thursday, 14 January
+    2027 have not agreed to appear"** and names them. That turns a question
+    nobody could answer into a short list to check. It is a prompt, never a
+    clearance, and the wording must stay that way: a guard that reads as a
+    verdict is worse than none, because it invites publishing on a tick that
+    was never checking the right thing.
+
+    **The three states of item 32 survive.** Only an explicit `1` counts as
+    agreement; declined and never-asked are both withheld but reported apart,
+    because one of them can still be asked.
+
+    **The date is read from the photo's own EXIF**, in the browser, *before*
+    `shrink()` — which re-encodes through a canvas and destroys EXIF
+    entirely. A date nobody reads off the file is a date nobody fills in, and
+    the guard would then be permanently unable to check anything. The parser
+    is about forty lines over the first 128KB: DateTimeOriginal from the Exif
+    sub-IFD, falling back to IFD0's DateTime. Tested against real files with
+    both, with only IFD0, with no EXIF and with a non-JPEG; the test pulls
+    `parseExifDate` straight out of `admin.html`, so what is tested is what
+    ships.
+
+    It is always editable, and photos with no EXIF simply say so and check
+    nothing. `taken_on` is nullable for the same reason the acknowledgement
+    columns are (item 31): photos already in the gallery genuinely have no
+    date, and the upload time would be a guess dressed as a fact.
+
+    Not done: the guard is per day, so a photo from a busy Saturday can name
+    a dozen riders. Narrowing it to the hour is possible — `booking.slot_hour`
+    is right there and EXIF carries the time — and was left out because a
+    photo is often taken between sessions.
 
 ## Conventions
 

@@ -25,7 +25,8 @@
 import { assess } from './retention.js';
 import { decideBooking, cancelBooking } from './bookingops.js';
 import { createInvite, registerWebhook, webhookStatus } from './telegram.js';
-import { listGallery, uploadPhoto, deletePhoto, movePhoto, updatePhoto } from './gallery.js';
+import { listGallery, uploadPhoto, deletePhoto, movePhoto, updatePhoto,
+         consentForDay } from './gallery.js';
 import { recordPaperSignature, uploadPaperSheet, readPaperSheet } from './signing.js';
 import { connectUrl as igConnect, callback as igCallback, status as igStatus,
          disconnect as igDisconnect, refreshToken as igRefreshToken,
@@ -677,6 +678,9 @@ export async function handleAdmin(env, request, url) {
     return igDisconnect(env);
   }
 
+  // Who was at the park on a day, and who has not agreed to appear. Read
+  // by the gallery tab before a photo from that day is published.
+  if (p === '/api/admin/consent-day' && m === 'GET') return consentForDay(env, url);
   if (p === '/api/admin/gallery' && m === 'GET') return listGallery(env);
   if (p === '/api/admin/gallery' && m === 'POST') return uploadPhoto(env, request, url, actor);
 

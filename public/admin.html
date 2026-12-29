@@ -15,6 +15,16 @@
     .rdr-name{color:var(--blush)}
     .rdr-name i{color:var(--mute);font-size:.78rem;font-style:normal}
     .rdr-act{margin-left:auto}
+    .gl-date{display:block;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;
+      color:var(--mute);margin-top:8px}
+    .gl-date input{margin-top:4px}
+    .gl-guard{margin-top:8px;font-size:.78rem;line-height:1.5}
+    .gl-ok{color:var(--blush-2)}
+    .gl-warn{border:1px solid var(--blush);border-radius:var(--r-sm);padding:8px 10px}
+    .gl-warn b{display:block;color:var(--blush);margin-bottom:3px}
+    .gl-warn span{display:block;color:var(--blush-2);margin-bottom:3px}
+    .gl-warn i{color:var(--mute);font-style:normal}
+    .gl-warn .meta{color:var(--mute)}
     .paper{border:1px solid var(--hair);border-radius:var(--r-sm);padding:10px 12px;margin:6px 0 10px}
     .paper .note{color:var(--mute);font-size:.78rem;line-height:1.5;margin:0 0 8px}
     .paper .row{align-items:flex-end;gap:10px}
@@ -247,6 +257,9 @@ input:focus{outline:none;border-color:var(--blush)}
           <div class="gl-n">Drop photos here, or click to choose</div>
           <p class="meta" style="margin:8px 0 0">They are shrunk to 2000px and saved as JPEG before
             they leave this page, so a phone photo straight off the camera is fine.</p>
+          <p class="meta" style="margin:6px 0 0">The date a photo was taken is read from the file
+            itself where it is there, and is used to check who was at the park that day against
+            the photo consent on their waiver. Set it by hand on anything that arrives without one.</p>
         </div>
         <input type="file" id="glFile" accept="image/jpeg,image/png,image/webp" multiple style="display:none">
         <p class="meta" id="glMsg" style="margin:12px 0 0"></p>
@@ -802,6 +815,75 @@ const GL_SKIP = 900 * 1024;   // already small enough? send it untouched
  * request and cannot resize anything; this also means a 6MB phone photo
  * never crosses the wire.
  */
+/**
+ * Read the date a photo was taken, out of its own EXIF.
+ *
+ * Worth the forty lines because shrink() re-encodes through a canvas, which
+ * strips EXIF entirely — so if it is not read here, before that, it is gone.
+ * And a date nobody reads off the file is a date nobody fills in, which would
+ * leave the consent guard permanently unable to check anything.
+ *
+ * Returns YYYY-MM-DD or null. Null is a perfectly good answer: a photo sent
+ * through WhatsApp or re-saved anywhere usually has no EXIF left, and the
+ * field stays empty and editable rather than guessing.
+ */
+function exifDate(file){
+  return new Promise(resolve => {
+    const r = new FileReader();
+    // The APP1 segment is near the front; 128KB is far more than enough and
+    // avoids reading a whole photo to find a timestamp.
+    r.onload = () => { try { resolve(parseExifDate(new DataView(r.result))); }
+                       catch(_) { resolve(null); } };
+    r.onerror = () => resolve(null);
+    r.readAsArrayBuffer(file.slice(0, 128 * 1024));
+  });
+}
+
+function parseExifDate(v){
+  if(v.byteLength < 4 || v.getUint16(0) !== 0xFFD8) return null;   // not a JPEG
+  let off = 2;
+  while(off + 4 <= v.byteLength){
+    if(v.getUint8(off) !== 0xFF) return null;                      // lost the segment chain
+    const marker = v.getUint8(off + 1), len = v.getUint16(off + 2);
+    if(marker === 0xE1 && off + 10 <= v.byteLength){
+      // "Exif\0\0" then a TIFF header whose byte order its first two bytes give.
+      // off+4 .. off+9 is "Exif\0\0"; the TIFF header starts right after it.
+      const p = off + 4;
+      if(v.getUint32(p) !== 0x45786966) return null;
+      const tiff = p + 6;
+      const le = v.getUint16(tiff) === 0x4949;
+      const u16 = o => v.getUint16(o, le), u32 = o => v.getUint32(o, le);
+      if(u16(tiff + 2) !== 0x002A) return null;
+      const ifd0 = tiff + u32(tiff + 4);
+      const read = (dir, tag) => {
+        const n = u16(dir);
+        for(let i = 0; i < n; i++){
+          const e = dir + 2 + i * 12;
+          if(u16(e) === tag) return { type: u16(e + 2), count: u32(e + 4), value: u32(e + 8), at: e + 8 };
+        }
+        return null;
+      };
+      const str = f => {
+        if(!f || f.type !== 2) return null;
+        const at = f.count > 4 ? tiff + f.value : f.at;
+        let out = '';
+        for(let i = 0; i < f.count - 1 && at + i < v.byteLength; i++) out += String.fromCharCode(v.getUint8(at + i));
+        return out;
+      };
+      // DateTimeOriginal lives in the Exif sub-IFD; DateTime in IFD0 is when
+      // the file was last written, which is close enough as a fallback.
+      const sub = read(ifd0, 0x8769);
+      let when = sub ? str(read(tiff + sub.value, 0x9003)) : null;
+      if(!when) when = str(read(ifd0, 0x0132));
+      const m = when && when.match(/^(\d{4}):(\d{2}):(\d{2})/);
+      return m ? m[1] + '-' + m[2] + '-' + m[3] : null;
+    }
+    if(marker === 0xDA) return null;                               // image data starts; no EXIF
+    off += 2 + len;
+  }
+  return null;
+}
+
 function shrink(file){
   return new Promise((resolve, reject) => {
     if(file.size <= GL_SKIP && file.type !== 'image/png')
@@ -828,9 +910,12 @@ function shrink(file){
 }
 
 async function uploadOne(file){
+  /* Before shrink(), which re-encodes through a canvas and loses the EXIF. */
+  const taken = await exifDate(file);
   const {blob, type, w, h} = await shrink(file);
   const q = new URLSearchParams({alt: file.name.replace(/\.[^.]+$/, '').slice(0, 120)});
   if(w) { q.set('w', w); q.set('h', h); }
+  if(taken) q.set('taken', taken);
   const r = await fetch('/api/admin/gallery?' + q.toString(), {
     method:'POST', credentials:'same-origin',
     headers:{'Content-Type': type}, body: blob
@@ -871,6 +956,13 @@ async function loadGallery(){
         '<div class="gl-body">' +
           '<input type="text" data-cap placeholder="Caption" value="' + esc(ph.caption || '') + '">' +
           '<input type="text" data-alt placeholder="Describe it (for screen readers)" value="' + esc(ph.alt || '') + '">' +
+          '<label class="gl-date">Taken on' +
+            '<input type="date" data-taken value="' + esc(ph.taken_on || '') + '">' +
+          '</label>' +
+          '<div class="gl-guard" data-guard>' + (ph.taken_on
+            ? '<span class="meta">Checking who was at the park\u2026</span>'
+            : '<span class="meta">No date on this photo, so nobody can be checked. '
+              + 'Set one above and save.</span>') + '</div>' +
           '<div class="gl-acts">' +
             '<button class="btn sm ghost" data-up ' + (i === 0 ? 'disabled' : '') + '><span>\u2191</span></button>' +
             '<button class="btn sm ghost" data-down ' + (i === r.photos.length - 1 ? 'disabled' : '') + '><span>\u2193</span></button>' +
@@ -879,7 +971,45 @@ async function loadGallery(){
           '</div>' +
         '</div>' +
       '</div>').join('');
+    r.photos.forEach(ph => { if(ph.taken_on) paintGuard(ph.id, ph.taken_on); });
   } catch(e){ $('glList').innerHTML = '<p class="empty">' + esc(e.message) + '</p>'; }
+}
+
+/* The consent guard.
+   It can say who was on the water that day and has not agreed to appear. It
+   cannot say whether any of them is in this photo — nothing here links a
+   photo to a person, and face recognition would be biometric processing
+   under POPIA, which is not a thing to add to a wake park's gallery. So the
+   wording is a prompt to go and look, never a clearance to publish. Keep it
+   that way: a guard that reads as a verdict is worse than none. */
+const DAY_CACHE = new Map();
+async function paintGuard(id, day){
+  const box = document.querySelector('[data-photo="' + CSS.escape(id) + '"] [data-guard]');
+  if(!box) return;
+  try {
+    if(!DAY_CACHE.has(day)) DAY_CACHE.set(day, api('/api/admin/consent-day?date=' + encodeURIComponent(day)));
+    const d = await DAY_CACHE.get(day);
+    const pretty = longDate(day);
+    if(!d.riders){
+      box.innerHTML = '<span class="meta">Nobody was booked on ' + esc(pretty)
+        + ', so there is nobody to check.</span>';
+      return;
+    }
+    if(!d.withheld.length){
+      box.innerHTML = '<span class="meta gl-ok">All ' + d.riders + ' riders on '
+        + esc(pretty) + ' agreed to appear.</span>';
+      return;
+    }
+    const names = d.withheld.map(w =>
+      esc(w.name) + (w.answered ? ' <i>said no</i>' : ' <i>never asked</i>')).join(', ');
+    box.innerHTML = '<div class="gl-warn"><b>' + d.withheld.length + ' of ' + d.riders
+      + ' riders on ' + esc(pretty) + ' have not agreed to appear.</b>'
+      + '<span>' + names + '</span>'
+      + '<span class="meta">This does not mean they are in this photo \u2014 nothing here '
+      + 'knows who is. Look before you publish it.</span></div>';
+  } catch(err){
+    box.innerHTML = '<span class="meta">Could not check that day: ' + esc(err.message) + '</span>';
+  }
 }
 
 $('glDrop').onclick = () => $('glFile').click();
@@ -904,10 +1034,12 @@ $('glList').addEventListener('click', async e => {
         method:'PATCH', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({
           caption: card.querySelector('[data-cap]').value,
-          alt: card.querySelector('[data-alt]').value
+          alt: card.querySelector('[data-alt]').value,
+          takenOn: card.querySelector('[data-taken]').value
         })
       });
       $('glMsg').textContent = 'Saved.';
+      loadGallery();
       return;
     } else if(btn.hasAttribute('data-up') || btn.hasAttribute('data-down')){
       await api('/api/admin/gallery/' + encodeURIComponent(id) +
