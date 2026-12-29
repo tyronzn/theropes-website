@@ -105,6 +105,14 @@ export async function sendIndemnity(env, booking, rider) {
           loggingEnabled: 'true',
           requireAcknowledgment: 'true',
           includeDocuments: 'false',
+          // Ask for the HMAC headers explicitly. This notification is
+          // requested per envelope rather than through an account-level
+          // Connect configuration, and DocuSign does not document what
+          // includeHMAC defaults to there - so without this the delivery may
+          // arrive unsigned, and verifyConnect refuses anything unsigned.
+          // The secret itself is an account-level HMAC key, set on the
+          // Connect screen; this flag only asks for it to be applied.
+          includeHMAC: 'true',
           envelopeEvents: [{ envelopeEventStatusCode: 'completed' },
                            { envelopeEventStatusCode: 'declined' }],
         },

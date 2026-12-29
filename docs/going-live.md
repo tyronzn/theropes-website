@@ -252,10 +252,19 @@ That is what moves a rider from `sent` to `signed`, and `signed` is the only
 thing the check-in gate will accept. So this route decides who gets on the
 water, and **it refuses anything it cannot verify.**
 
-In the DocuSign console, under **Settings → Connect**, open the configuration
-and turn on **"Include HMAC Signature"**, then add the same string you set as
-`DOCUSIGN_WEBHOOK_SECRET` as the HMAC key. DocuSign then signs every delivery
-and the Worker checks it.
+In the DocuSign console, under **Settings → Connect**, add an **HMAC key**
+whose value is the same string you set as `DOCUSIGN_WEBHOOK_SECRET`.
+
+There is no Connect *configuration* to create: this app asks for its own
+notifications per envelope (`eventNotification` on the envelope create call),
+not through an account-level Connect configuration. The HMAC **secret** is
+still account-level, which is why it is set on that screen. The envelope asks
+for the signature with `includeHMAC: 'true'`, which `src/docusign.js` sends on
+every envelope — DocuSign does not document what that flag defaults to for a
+per-envelope notification, so it is set explicitly rather than assumed.
+
+Both halves are needed: the account must have an HMAC key, and the envelope
+must ask for it. One without the other means unsigned deliveries.
 
 > This **fails closed, including when the secret is unset.** Until both sides
 > have the key, every delivery is refused with 403 and logged as
