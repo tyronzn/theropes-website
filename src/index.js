@@ -67,7 +67,17 @@ async function getRates(env, url) {
     ? 'SELECT id,label,cents,needs_approval,minors_only FROM rate WHERE public=1 ORDER BY listed DESC, sort'
     : 'SELECT id,label,cents,needs_approval,minors_only FROM rate WHERE listed=1 ORDER BY sort';
   const { results } = await env.DB.prepare(sql).all();
-  return json({ rates: results, group: group === 'home-towers' ? 'home-towers' : null });
+  // Whether the money moves online or at the desk. The booking page needs it
+  // to label its own button honestly; it is a fact about timing, not about
+  // which provider is live, which stays inside src/payments.
+  let payAtPark = false;
+  try { payAtPark = provider(env).collectsOnline === false; } catch { /* misconfigured: assume online */ }
+
+  return json({
+    rates: results,
+    group: group === 'home-towers' ? 'home-towers' : null,
+    payAtPark,
+  });
 }
 
 async function getAvailability(env, url) {
@@ -189,11 +199,29 @@ async function createBooking(env, request) {
 
   // Free rate (female Home Towers members) skips checkout entirely.
   if (amount === 0) {
+    await env.DB.prepare("UPDATE booking SET payment_method='online',paid_at=? WHERE id=?")
+      .bind(now(), id).run();
     await finalise(env, id);
     return json({ bookingId: id, amount: 0, redirectUrl: `${env.PUBLIC_ORIGIN}/book?booked=${id}` });
   }
 
   const pay = provider(env);
+
+  // Some providers take the money at the desk rather than online. The only
+  // thing read here is WHEN the money moves, never which provider is live —
+  // that stays inside src/payments. The booking settles now and the amount
+  // stays outstanding until staff record it.
+  if (pay.collectsOnline === false) {
+    await env.DB.prepare("UPDATE booking SET payment_method='arrival',updated_at=? WHERE id=?")
+      .bind(now(), id).run();
+    await finalise(env, id);
+    await log(env, id, 'pay_on_arrival', { amount });
+    return json({
+      bookingId: id, amount, dueOnArrival: amount,
+      redirectUrl: `${env.PUBLIC_ORIGIN}/book?booked=${id}`,
+    });
+  }
+
   const checkout = await pay.createCheckout(env, {
     booking,
     // The booking widget, and showReturn() that reads these, live on /book.
@@ -292,8 +320,9 @@ async function paymentWebhook(env, request) {
   if (!(await pay.verifyWebhook(env, request, raw))) return json({ error: 'bad signature' }, 401);
   const { paid, bookingId } = pay.parseEvent(JSON.parse(raw));
   if (paid && bookingId) {
-    await env.DB.prepare("UPDATE booking SET status='paid',updated_at=? WHERE id=? AND status='awaiting_payment'")
-      .bind(now(), bookingId).run();
+    await env.DB.prepare(
+      "UPDATE booking SET status='paid',payment_method='online',paid_at=?,updated_at=? WHERE id=? AND status='awaiting_payment'")
+      .bind(now(), now(), bookingId).run();
     await log(env, bookingId, 'paid');
     await finalise(env, bookingId);
   }

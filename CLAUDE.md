@@ -75,7 +75,7 @@ src/email.js     Resend
 schema.sql       D1 tables and seed rates
 migrations/      002 accounts, 003 telegram, 004 riders, 005 check-in,
                  ... 012 signatures, 013 notice, 014 marketing, 015 paper,
-                 016 paper photo, 017 gallery date
+                 016 paper photo, 017 gallery date, 018 pay on arrival
 src/checkin.js   check-in: tokens, QR, and the one place that says yes or no
 ```
 
@@ -84,17 +84,25 @@ plus `expired` (hold lapsed, swept by cron) and `cancelled`.
 
 A slot is **held for 10 minutes** while the customer pays, then released.
 
-## Payments — provider is undecided
+## Payments — nothing is live, so the park takes money at the desk
 
-Tyron is choosing between **Yoco** and **Stripe**. Both adapters are written and
-expose the same four methods (`createCheckout`, `verifyWebhook`, `parseEvent`,
-`name`). Switching is one line in `wrangler.toml`:
+`PAYMENT_PROVIDER = "arrival"`. No provider account exists yet, and before
+this every booking sat in `awaiting_payment` until the cron swept it to
+`expired` — the site could not take a booking at all. `src/payments/arrival.js`
+wears the same interface and takes no money online: the booking confirms in
+place and the amount is collected at the park (item 36).
+
+Tyron is still choosing between **Yoco** and **Stripe** for online payment.
+Both adapters are written and expose the same four methods (`createCheckout`,
+`verifyWebhook`, `parseEvent`, `name`). Switching is one line:
 
 ```toml
-PAYMENT_PROVIDER = "yoco"   # or "stripe"
+PAYMENT_PROVIDER = "arrival"   # or "yoco" / "stripe"
 ```
 
-Nothing outside `src/payments/` may know which is live. Keep it that way.
+Nothing outside `src/payments/` may know which is live. Keep it that way. The
+one thing a caller may read is `collectsOnline` — *when* the money moves, not
+who takes it.
 
 ## What still needs doing
 
@@ -1183,6 +1191,58 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     a dozen riders. Narrowing it to the hour is possible — `booking.slot_hour`
     is right there and EXIF carries the time — and was left out because a
     photo is often taken between sessions.
+
+36. **The park takes the money at the desk, because no provider is live.**
+    2026-12-29. Migration `018_pay_on_arrival.sql`, `src/payments/arrival.js`,
+    `PAYMENT_PROVIDER = "arrival"`.
+
+    **The site could not take a booking at all.** Yoco is not set up, so
+    `createCheckout` had nothing to call: every booking stuck in
+    `awaiting_payment` and the five-minute cron swept it to `expired` ten
+    minutes later. Item 1 wired the widget to the API and item 2 made the
+    database, and the one thing between them and a working booking was a
+    merchant account that does not exist yet.
+
+    **It is a provider, not a special case.** `arrival` implements the same
+    four methods and is registered beside Yoco and Stripe, so `createBooking`
+    still has one branch, not two code paths. The single thing callers may
+    read is `collectsOnline` — *when* the money moves. Which provider is live
+    stays inside `src/payments`, as it always has. Switching to Yoco later is
+    one line in `wrangler.toml` and nothing else.
+
+    **The price does not change.** `amount_cents` still holds the full amount
+    and the rates are untouched: this is not a deposit, a discount or a band.
+    `payment_method` says `'arrival'` or `'online'`, `paid_at` is NULL until
+    somebody takes the money, and `paid_by` names the admin who did.
+
+    **Deliberately not backfilled.** Bookings taken before this have
+    `payment_method` NULL, which is the honest answer — they predate the
+    choice. "Owes" is `payment_method='arrival' AND paid_at IS NULL`, false
+    for every historical row, which is correct for them. Writing `updated_at`
+    into `paid_at` would be a guess that looks like evidence (item 31).
+
+    **The gate does not refuse an unpaid rider, and should not.** `judge()`
+    exists for the waiver. The booking is valid; the money is simply taken at
+    the desk they are standing at. But an `ok` verdict now carries `dueNote`,
+    and the bot prints **⚠ COLLECT R550 FOR THIS BOOKING BEFORE THEY RIDE** —
+    without it a pay-on-arrival rider walks past the only moment the park had
+    to collect. It rides on the yes rather than becoming a no.
+
+    Said in four places, because the customer should know before they commit
+    (the s49 reasoning of item 31, applied to money): a bordered card above
+    the final button, which now reads **Confirm booking** rather than *Pay &
+    Confirm*; the confirmation email, which stays silent on anything already
+    paid; the rider's own ticket page; and `/account`, where the amount is
+    tagged *due at the park* rather than quietly reading as a receipt.
+
+    The day sheet shows **Owes R250 at the desk** with a *Mark paid* button,
+    and counts **To collect** apart from **Booked** — a day sheet that adds
+    them together tells staff the till is fuller than it is. `markPaid` is
+    guarded on `paid_at IS NULL`, so two staff ringing up the same booking
+    record it once, and it logs `paid_at_park` with the actor.
+
+    Still open: nothing reconciles a day's takings, and there is no way to
+    record a partial payment. Both want a real till, not a booking system.
 
 ## Conventions
 

@@ -35,7 +35,9 @@
 .bk{display:grid;grid-template-columns:1fr auto;gap:6px 20px;align-items:start;padding:20px 0;border-bottom:1px solid var(--hair)}
 .bk .when{font-family:var(--f-cond);font-weight:700;font-size:clamp(17px,2.2vw,22px);text-transform:uppercase;color:var(--blush);letter-spacing:.02em}
 .bk .meta{font-size:13.5px;color:var(--mute)}
-.bk .amt{font-family:var(--f-cond);font-weight:800;font-size:clamp(18px,2.4vw,24px);color:var(--blush);text-align:right;line-height:1}
+.bk .amt .due{display:block;font-family:var(--f-body);font-weight:400;font-style:normal;
+  font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-top:2px}
+.amt{font-family:var(--f-cond);font-weight:800;font-size:clamp(18px,2.4vw,24px);color:var(--blush);text-align:right;line-height:1}
 .bk .ref{font-size:12px;color:var(--mute);text-align:right;letter-spacing:.04em}
 .tag{display:inline-block;font-family:var(--f-cond);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.08em;padding:3px 9px;border:1px solid var(--hair);border-radius:999px;color:var(--mute);margin-top:6px}
 .tag.ok{color:var(--ink);background:var(--blush);border-color:var(--blush)}
@@ -202,7 +204,18 @@ function card(b) {
   const tag = el.querySelector('.tag');
   tag.textContent = text;
   if (cls) tag.classList.add(cls);
-  el.querySelector('.amt').textContent = b.amount_cents ? rand(b.amount_cents) : 'No charge';
+  /* The amount is the same either way; only whether it has been handed over
+     changes. Saying "paid" over money still owed would be the booking's own
+     receipt telling the customer something untrue. */
+  const owes = b.payment_method === 'arrival' && !b.paid_at && b.amount_cents;
+  const amt = el.querySelector('.amt');
+  amt.textContent = b.amount_cents ? rand(b.amount_cents) : 'No charge';
+  if (owes) {
+    const d = document.createElement('span');
+    d.className = 'due';
+    d.textContent = 'due at the park';
+    amt.appendChild(d);
+  }
   el.querySelector('.ref').textContent = b.id;
 
   // One check-in code per rider, shown on anything still ahead of them.

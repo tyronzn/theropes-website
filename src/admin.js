@@ -71,6 +71,40 @@ const now = () => new Date().toISOString();
  * simply have no `by`, which is honestly what they mean: taken when there
  * was only one shared password and no way to tell who it was.
  */
+/**
+ * Record money taken at the desk.
+ *
+ * The one place a pay-on-arrival booking stops being outstanding. It writes
+ * who took it and how, because reconciling a till later needs a name, and
+ * because "paid" with nobody attached is exactly the gap item 17 closed for
+ * approvals.
+ *
+ * Guarded on `paid_at IS NULL`, so two staff ringing the same booking up at
+ * once record it once. It does not touch the booking's status: the seat and
+ * the waiver were never what the money was about.
+ */
+async function markPaid(env, request, id, actor) {
+  const b = await env.DB.prepare(
+    'SELECT id,status,amount_cents,payment_method,paid_at FROM booking WHERE id=?').bind(id).first();
+  if (!b) return json({ error: 'no such booking' }, 404);
+  if (b.paid_at) return json({ error: 'That booking is already down as paid.' }, 409);
+  if (b.payment_method !== 'arrival') {
+    return json({ error: 'That booking was not taken as pay-on-arrival.' }, 400);
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const note = String(body.note || '').trim().slice(0, 60) || null;
+
+  const { meta } = await env.DB.prepare(
+    `UPDATE booking SET paid_at=?, paid_by=?, payment_note=?, updated_at=?
+      WHERE id=? AND paid_at IS NULL`)
+    .bind(now(), actor.username, note, now(), id).run();
+  if (!meta.changes) return json({ error: 'Somebody else just recorded it.' }, 409);
+
+  await log(env, id, 'paid_at_park', { amount: b.amount_cents, note }, actor);
+  return json({ ok: true, amount_cents: b.amount_cents });
+}
+
 async function log(env, bookingId, kind, detail, actor) {
   const d = actor ? { ...(detail || {}), by: actor.username } : detail;
   await env.DB.prepare('INSERT INTO event_log (booking_id,kind,detail,created_at) VALUES (?,?,?,?)')
@@ -443,7 +477,8 @@ async function day(env, url) {
   const { results: bookings } = await env.DB.prepare(
     `SELECT b.id,b.status,b.slot_hour,b.riders,b.boards,b.day_passes,b.amount_cents,
             b.name,b.email,b.phone,b.emergency,b.experience,b.notes,b.minor,
-            b.indemnity_status,r.label AS rate_label
+            b.indemnity_status,b.payment_method,b.paid_at,b.paid_by,b.payment_note,
+            r.label AS rate_label
        FROM booking b JOIN rate r ON r.id = b.rate_id
       WHERE b.slot_date = ?
         AND b.status IN ('awaiting_payment','paid','awaiting_approval','confirmed')
@@ -475,7 +510,13 @@ async function day(env, url) {
 
   const riders = bookings.filter(b => b.status === 'confirmed')
     .reduce((n, b) => n + b.riders, 0);
-  const takings = bookings.filter(b => ['confirmed', 'paid'].includes(b.status))
+  const rideable = bookings.filter(b => ['confirmed', 'paid'].includes(b.status));
+  const takings = rideable.reduce((n, b) => n + b.amount_cents, 0);
+  // Money still to collect at the desk. Counted apart from takings, because a
+  // day sheet that adds them together tells staff the till is fuller than it
+  // is and nobody chases what is outstanding.
+  const owed = rideable
+    .filter(b => b.payment_method === 'arrival' && !b.paid_at)
     .reduce((n, b) => n + b.amount_cents, 0);
 
   const unsigned = bookings
@@ -487,7 +528,8 @@ async function day(env, url) {
     closed: closed || null,
     weeklyClosed: weekday === Number(env.CLOSED_WEEKDAY || 1),
     bookings,
-    totals: { riders, takings_cents: takings, bookings: bookings.length, unsigned },
+    totals: { riders, takings_cents: takings, owed_cents: owed,
+              bookings: bookings.length, unsigned },
   });
 }
 
@@ -548,6 +590,7 @@ async function bookings(env, url) {
     `SELECT b.id,b.status,b.slot_date,b.slot_hour,b.riders,b.boards,b.day_passes,
             b.amount_cents,b.name,b.email,b.phone,b.minor,b.notes,
             b.indemnity_status,b.payment_provider,b.payment_ref,b.created_at,
+            b.payment_method,b.paid_at,b.paid_by,b.payment_note,
             r.label AS rate_label
        FROM booking b JOIN rate r ON r.id = b.rate_id
        ${full}
@@ -701,6 +744,9 @@ export async function handleAdmin(env, request, url) {
   // Recording a form signed on paper. It lives in src/signing.js with the
   // electronic path, so there is still exactly one place that knows how to
   // write a signature row and roll a rider up to signed.
+  const paid = p.match(/^\/api\/admin\/bookings\/([\w-]+)\/paid$/);
+  if (paid && m === 'POST') return markPaid(env, request, paid[1], actor);
+
   const paper = p.match(/^\/api\/admin\/riders\/([\w-]+)\/paper-waiver$/);
   if (paper && m === 'POST') return recordPaperSignature(env, request, paper[1], actor);
 

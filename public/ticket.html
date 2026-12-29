@@ -20,6 +20,9 @@
          font-size:clamp(26px,7vw,34px);line-height:1.05;color:var(--blush);margin:0}
 .tk-when{margin:10px 0 0;font-family:var(--f-cond);font-weight:700;letter-spacing:.06em;
          text-transform:uppercase;color:var(--blush-2);font-size:15px}
+.tk-due{margin:10px 0 0;border:1px solid var(--blush);border-radius:var(--r-sm);
+  padding:8px 10px;color:var(--blush);font-family:var(--f-cond);font-weight:800;font-style:italic;
+  text-transform:uppercase;letter-spacing:.03em;font-size:14px}
 .tk-ref{margin:6px 0 0;color:var(--mute);font-size:13px;letter-spacing:.04em}
 .tk-qr{padding:24px;text-align:center}
 .tk-qr img{width:100%;max-width:280px;height:auto;border-radius:var(--r-sm);display:block;margin:0 auto}
@@ -103,6 +106,7 @@ const TOKEN = new URLSearchParams(location.search).get('t') || '';
         <h1 class="tk-name">${esc(t.name)}</h1>
         <p class="tk-when">${esc(when(t.slotDate, t.slotHour))}</p>
         <p class="tk-ref">${esc(t.bookingRef)} · rider ${t.position} of ${t.riders}</p>
+        ${t.dueCents ? '<p class="tk-due">Bring R' + (t.dueCents/100).toFixed(2).replace(/\.00$/,'') + ' — payable at the desk before you ride</p>' : ''}
       </div>
       <div class="tk-qr">
         <img src="/api/ticket/qr?t=${encodeURIComponent(TOKEN)}" alt="Your check-in code">

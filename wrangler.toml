@@ -63,7 +63,10 @@ HOLD_MINUTES = "10"          # how long a slot is held while paying
 CLOSED_WEEKDAY = "1"         # Monday
 OPEN_HOUR = "8"
 LAST_SLOT_HOUR = "16"
-PAYMENT_PROVIDER = "yoco"    # "yoco" | "stripe" — swap freely, see src/payments
+# "arrival" takes no money online: the booking confirms and the amount is
+# collected at the desk. Switch to "yoco" or "stripe" the moment that
+# account is live and its secrets are set — nothing else has to change.
+PAYMENT_PROVIDER = "arrival"  # "arrival" | "yoco" | "stripe" — see src/payments
 PUBLIC_ORIGIN = "https://theropes.co.za"
 RETENTION_DRY_RUN = "true"   # "false" arms the purge; it deletes customer data
 

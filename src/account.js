@@ -199,6 +199,7 @@ async function myBookings(env, me) {
     // a later caller of this query cannot leak it by accident.
     `SELECT b.id,b.status,b.slot_date,b.slot_hour,b.riders,b.boards,b.day_passes,
             b.amount_cents,b.indemnity_status,b.created_at,
+            b.payment_method,b.paid_at,
             CASE WHEN r.public = 1 THEN r.label ELSE 'Member session' END AS rate_label
        FROM booking b JOIN rate r ON r.id = b.rate_id
       WHERE lower(b.email) = ?

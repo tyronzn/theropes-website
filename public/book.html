@@ -105,6 +105,11 @@
    a line of small print beside a tick is not. Same treatment as /sign. */
 .notice{border:2px solid var(--blush);border-radius:var(--r-lg);padding:20px 22px;margin:24px 0 2px;
         background:linear-gradient(180deg,rgba(232,200,200,.07),transparent)}
+.paynote{border:1px solid var(--blush);border-radius:var(--r-sm);padding:12px 14px;margin:14px 0 0}
+.paynote b{display:block;color:var(--blush);font-family:var(--f-cond);font-weight:800;font-style:italic;
+  letter-spacing:.02em;text-transform:uppercase;font-size:15px;margin-bottom:5px}
+.paynote span{display:block;color:var(--mute);font-size:13.5px;line-height:1.65}
+.paynote a{color:var(--blush-2)}
 .notice h4{font-family:var(--f-cond);font-size:19px;font-style:italic;text-transform:uppercase;
         color:var(--blush);margin:0 0 10px;font-weight:800;letter-spacing:.02em}
 .notice p{margin:0;font-size:14.5px;line-height:1.7;color:#E6DEDE}
@@ -253,6 +258,12 @@
             <p id="noticeText">Loading the risk notice…</p>
           </div>
 
+          <!-- Shown only while the park takes payment at the desk. It sits above
+               the final button for the same reason the risk notice does: the
+               customer should know what they are committing to before they
+               commit, not on the confirmation page afterwards. -->
+          <div class="paynote" id="payNote" hidden></div>
+
           <label class="waiver-check"><input type="checkbox" id="agree"><span>I have read the notice above, and I agree to the <a href="/waiver" target="_blank" rel="noopener">Liability Waiver &amp; Indemnity Form</a>. Every rider signs their own form before riding, and anyone under 18 needs a parent or guardian to sign and to be at the park for the session.</span></label>
         </div>
 
@@ -278,7 +289,7 @@
         <h4>Your Booking</h4>
         <div id="sumBody"><p class="empty">Nothing picked yet — start with your rider type.</p></div>
         <div class="sum-total"><span>Total</span><b id="sumTotal">R0</b></div>
-        <p class="sum-note">Card or instant EFT. Home Towers guest bookings need 24 hours' notice and group approval before they're confirmed.</p>
+        <p class="sum-note" id="sumNote">Card or instant EFT. Home Towers guest bookings need 24 hours' notice and group approval before they're confirmed.</p>
       </aside>
     </div>
   </div>
@@ -382,7 +393,12 @@ async function loadRates(){
     // A Home Towers member arrives on /book?group=home-towers and gets their
     // guest bands back. Everyone else sees the two public prices.
     const group = new URLSearchParams(location.search).get('group') || '';
-    const { rates } = await api('/api/rates' + (group ? '?group=' + encodeURIComponent(group) : ''));
+    const r0 = await api('/api/rates' + (group ? '?group=' + encodeURIComponent(group) : ''));
+    const rates = r0.rates;
+    /* Where the money changes hands. Only ever makes the page honest about
+       its own button; it says nothing about which provider is live. */
+    PAY_AT_PARK = !!r0.payAtPark;
+    paintPayNote();
     RATES = rates.map(r => ({
       id: r.id,
       nm: SHORT[r.id] || r.label,
@@ -534,7 +550,10 @@ function paint(){
   document.getElementById('next').disabled = !ok || S.busy;
   document.getElementById('back').disabled = S.step===1 || S.busy;
   document.querySelector('#next span').textContent =
-    S.step===4 ? (S.busy ? 'Holding your slot…' : 'Pay & Confirm →') : 'Continue →';
+    S.step===4
+      ? (S.busy ? 'Holding your slot\u2026'
+                : (PAY_AT_PARK ? 'Confirm booking \u2192' : 'Pay & Confirm \u2192'))
+      : 'Continue \u2192';
 }
 function go(n){
   S.step = n;
@@ -680,6 +699,32 @@ document.getElementById('next').onclick = () => { if(S.step===4) submitBooking()
 document.getElementById('back').onclick = () => go(Math.max(1, S.step-1));
 
 /* ------------------------------------- step 5: coming back from checkout */
+
+let PAY_AT_PARK = false;
+
+/* The park takes payment at the desk while no provider is wired up. Saying so
+   before the last button, not after it, is the same reasoning as the risk
+   notice (item 31): the customer should know what they are committing to at
+   the moment they commit. */
+function paintPayNote(){
+  const el = document.getElementById('payNote');
+  if(!el) return;
+  el.hidden = !PAY_AT_PARK;
+  const sn = document.getElementById('sumNote');
+  if(sn && PAY_AT_PARK){
+    sn.textContent = 'Payable at the park on the day. Home Towers guest bookings need '
+      + "24 hours' notice and group approval before they're confirmed.";
+  }
+  if(PAY_AT_PARK){
+    const h = document.querySelector('.notice h4');
+    if(h) h.textContent = 'Read this before you book';
+    el.innerHTML = '<b>You pay at the park, not now.</b>'
+      + '<span>Your seat is confirmed as soon as you finish here. Bring the full '
+      + 'amount on the day \u2014 card or cash at the desk \u2014 and settle it before you ride. '
+      + 'The cancellation terms on <a href="/legal#cancellations">our policies page</a> '
+      + 'apply either way.</span>';
+  }
+}
 
 async function showReturn(){
   const q = new URLSearchParams(location.search);

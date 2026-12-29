@@ -15,6 +15,12 @@
     .rdr-name{color:var(--blush)}
     .rdr-name i{color:var(--mute);font-size:.78rem;font-style:normal}
     .rdr-act{margin-left:auto}
+    .owes{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:7px;
+      border:1px solid var(--blush);border-radius:var(--r-sm);padding:6px 8px 6px 10px;
+      color:var(--blush);font-family:var(--f-cond);font-weight:800;font-style:italic;
+      text-transform:uppercase;letter-spacing:.03em;font-size:.84rem}
+    .paid{color:var(--blush-2)}
+    b.owing{color:var(--blush)}
     .gl-date{display:block;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;
       color:var(--mute);margin-top:8px}
     .gl-date input{margin-top:4px}
@@ -450,6 +456,23 @@ $('pendList').addEventListener('click', async e => {
 
 /* ------------------------------------------------------------------- day */
 
+/* Money owed at the desk. Kept loud and kept separate from the waiver tags:
+   a rider can be perfectly signed and still owe for the session, and the two
+   are settled by different people at different moments. */
+function payLine(b){
+  if(b.payment_method === 'arrival' && !b.paid_at){
+    return '<div class="owes">Owes ' + ZAR(b.amount_cents) + ' at the desk'
+         + '<button class="btn sm" data-pay="' + esc(b.id) + '"><span>Mark paid</span></button></div>';
+  }
+  if(b.payment_method === 'arrival' && b.paid_at){
+    return '<div class="meta paid">Paid at the park'
+         + (b.paid_by ? ' · ' + esc(b.paid_by) : '')
+         + (b.payment_note ? ' · ' + esc(b.payment_note) : '')
+         + ' · ' + esc(String(b.paid_at).slice(0,16).replace('T',' ')) + '</div>';
+  }
+  return '';
+}
+
 async function loadDay(){
   if(!$('dayDate').value) $('dayDate').value = ymd(new Date());
   const date = $('dayDate').value;
@@ -553,6 +576,7 @@ async function loadDay(){
                 <div class="who">${esc(b.name)} <span class="tag" style="vertical-align:4px">${esc(b.status.replace(/_/g,' '))}</span></div>
                 <div class="meta"><span class="ref">${esc(b.id)}</span> · ${esc(b.rate_label)} · ${b.riders} rider${b.riders>1?'s':''} · ${ZAR(b.amount_cents)}</div>
                 <div class="meta">${esc(b.email)} · ${esc(b.phone)}</div>
+                ${payLine(b)}
                 ${b.emergency ? '<div class="meta">Emergency: ' + esc(b.emergency) + '</div>' : ''}
                 ${b.experience ? '<div class="meta">Experience: ' + esc(b.experience) + '</div>' : ''}
                 ${b.notes ? '<div class="meta" style="margin-top:6px">“' + esc(b.notes) + '”</div>' : ''}
@@ -565,7 +589,8 @@ async function loadDay(){
       h += `<div class="totals">
         <div><b>${d.totals.riders}</b><span>Riding</span></div>
         <div><b>${d.totals.bookings}</b><span>Bookings</span></div>
-        <div><b>${ZAR(d.totals.takings_cents)}</b><span>Taken</span></div>
+        <div><b>${ZAR(d.totals.takings_cents)}</b><span>Booked</span></div>
+        ${d.totals.owed_cents ? '<div><b class="owing">' + ZAR(d.totals.owed_cents) + '</b><span>To collect</span></div>' : ''}
         <div><b>${d.totals.unsigned ?? '–'}</b><span>Unsigned</span></div>
       </div>`;
     }
@@ -688,6 +713,25 @@ $('abClear').onclick = () => {
    it belongs at the gate, beside the rider it is about, in front of the
    person who is holding the sheet. */
 $('dayBody').addEventListener('click', async e => {
+  /* Money taken at the desk. Asks how it was taken, because reconciling a
+     till later needs to know, and records who rang it up. */
+  const payBtn = e.target.closest('[data-pay]');
+  if(payBtn){
+    const id = payBtn.dataset.pay;
+    const note = prompt('How was it paid? (cash, card, EFT)', 'card');
+    if(note === null) return;
+    payBtn.disabled = true;
+    try {
+      const r = await api('/api/admin/bookings/' + encodeURIComponent(id) + '/paid', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ note })
+      });
+      flag($('err'), ZAR(r.amount_cents) + ' recorded against ' + id + '.');
+      loadDay();
+    } catch(err){ payBtn.disabled = false; flag($('err'), err.message); }
+    return;
+  }
+
   const open = e.target.closest('[data-paper]');
   if(open){
     document.querySelector('[data-paper-for="' + CSS.escape(open.dataset.paper) + '"]')

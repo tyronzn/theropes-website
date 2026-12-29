@@ -57,7 +57,8 @@ export async function riderByToken(env, token) {
             r.indemnity_status, r.checked_in_at, r.checked_in_by, r.checkin_token,
             r.marketing_consent,
             b.status AS booking_status, b.slot_date, b.slot_hour, b.riders,
-            b.name AS contact, b.phone, b.email
+            b.name AS contact, b.phone, b.email,
+            b.amount_cents, b.payment_method, b.paid_at
        FROM rider r JOIN booking b ON b.id = r.booking_id
       WHERE r.checkin_token = ?`).bind(token).first();
 }
@@ -96,8 +97,28 @@ export function judge(r, today) {
     return { ok: false, code: 'already',
       reason: `${r.name} was already checked in at ${String(r.checked_in_at).slice(11, 16)}.` };
   }
-  return { ok: true, code: 'ok', reason: `${r.name} is good to ride.` };
+
+  // Money owed does NOT refuse anyone. The booking is valid; the payment is
+  // simply taken at the desk, which is the desk they are standing at. The
+  // gate exists for the waiver. But staff must be told, or a pay-on-arrival
+  // rider walks past the only moment the park had to collect — so it rides
+  // on the yes rather than becoming a no.
+  const due = owing(r);
+  return {
+    ok: true, code: 'ok',
+    reason: `${r.name} is good to ride.`,
+    ...(due ? { due, dueNote: `Collect ${rands(due)} for this booking before they ride.` } : {}),
+  };
 }
+
+/** Cents still outstanding on a rider's booking, or 0. Shared so the bot,
+ *  the day sheet and the ticket all agree on what "unpaid" means. */
+export function owing(b) {
+  if (!b || b.payment_method !== 'arrival' || b.paid_at) return 0;
+  return Number(b.amount_cents || 0);
+}
+
+export const rands = cents => 'R' + (Number(cents || 0) / 100).toFixed(2).replace(/\.00$/, '');
 
 /**
  * Check a rider in. Conditional on not being checked in already, so two staff
@@ -139,6 +160,10 @@ export async function ticket(env, token) {
     status: r.booking_status,
     indemnity: r.indemnity_status,
     checkedInAt: r.checked_in_at,
+    // Cents still to pay at the desk, 0 when nothing is. The rider's own page
+    // is the one surface they will actually open on the day, so it is where
+    // "bring money" belongs.
+    dueCents: owing(r),
     // null = never asked, true/false = an answer they gave and can change.
     marketing: r.marketing_consent === null || r.marketing_consent === undefined
       ? null : !!r.marketing_consent,

@@ -92,6 +92,24 @@ const signBlock = (riders, origin) => {
       the same link, and has to be at the park for the whole session.</p>`;
 };
 
+/**
+ * What is still owed, when the booking was taken to be paid at the park.
+ *
+ * Silent on anything paid online, so the ordinary confirmation does not grow
+ * a line about money that already moved. Item 21's lesson applies here too:
+ * an email must not tell a customer something that is not true of their
+ * booking, in either direction.
+ */
+const dueBlock = b => (b.payment_method === 'arrival' && !b.paid_at && b.amount_cents)
+  ? `<div style="border:1px solid #E8C8C8;border-radius:10px;padding:14px 16px;margin:20px 0">
+       <p style="margin:0 0 6px;font-weight:800;text-transform:uppercase;letter-spacing:.04em">
+         Bring R${(b.amount_cents / 100).toFixed(2).replace(/\.00$/, '')} with you</p>
+       <p style="margin:0;color:#938689;font-size:14px;line-height:1.6">
+         Your seat is confirmed. Payment is taken at the desk on the day, card or cash,
+         before you ride.</p>
+     </div>`
+  : '';
+
 export const confirmationHtml = (b, tickets = [], origin = 'https://theropes.co.za') => `
   <div style="font-family:system-ui,sans-serif;background:#0F0F0F;color:#E8C8C8;padding:32px">
     ${wordmark(origin)}
@@ -102,6 +120,7 @@ export const confirmationHtml = (b, tickets = [], origin = 'https://theropes.co.
     ${b.status === 'awaiting_approval'
       ? '<p style="color:#938689">Pending approval in the Home Towers group — we\'ll confirm shortly.</p>'
       : ''}
+    ${dueBlock(b)}
     ${signBlock(tickets, origin)}
     ${tickets.length ? `
       <p style="margin:26px 0 8px;text-transform:uppercase;letter-spacing:.06em;font-weight:700">

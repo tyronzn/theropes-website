@@ -12,7 +12,42 @@ be checked in yet.
 
 ---
 
-## 1. Yoco — the one that is actually broken
+## 1. Payment — the park takes it at the desk for now
+
+`PAYMENT_PROVIDER = "arrival"` in `wrangler.toml`. Nothing is charged online:
+the booking confirms as soon as the customer finishes, and the full amount is
+collected at the park before they ride.
+
+That is not a workaround, it is the live setting, and it is there because no
+provider account exists yet. Before it, `createCheckout` had nothing to call,
+so every booking sat in `awaiting_payment` until the cron swept it to
+`expired` — the site could not take a booking at all.
+
+**What staff do.** The day sheet shows **Owes R250 at the desk** on any
+booking still outstanding, with a **Mark paid** button that asks how it was
+paid and records who took it. The **To collect** total is counted apart from
+**Booked**, so the day sheet never implies money is in the till that is not.
+Scanning a rider's QR still checks them in, and the bot prints a loud
+**⚠ COLLECT R550 …** line on the way through — the gate is for the waiver, not
+the money, so it lets them in and tells you.
+
+The customer is told four times before they can forget: a card above the
+final button on `/book`, the confirmation email, their ticket page, and
+`/account`.
+
+### Switching it to a real provider
+
+One line, once the account is live and its secrets are set:
+
+```toml
+PAYMENT_PROVIDER = "yoco"    # or "stripe"
+```
+
+Nothing else changes. Bookings taken while `arrival` was live keep
+`payment_method = 'arrival'` and are unaffected. Section 1a is the Yoco key
+problem, which is what blocks that switch today.
+
+## 1a. Yoco — the one that is actually broken
 
 `YOCO_SECRET_KEY` is set but **rejected**. A live checkout returns:
 

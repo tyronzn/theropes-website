@@ -311,7 +311,12 @@ function checkinReply(res) {
   const who = `${r.booking_id} \u00b7 rider ${r.position} of ${r.riders}`
     + (r.minor ? ' \u00b7 under 18, parent must be at the park' : '');
 
-  if (res.ok) return `\u2713 CHECKED IN\n\n${where}\n${who}`;
+  // Money owed is the one thing a yes still has to shout about: this is the
+  // desk, and it is the last moment the park can collect.
+  if (res.ok) {
+    return `\u2713 CHECKED IN\n\n${where}\n${who}`
+      + (res.dueNote ? `\n\n\u26a0 ${res.dueNote.toUpperCase()}` : '');
+  }
   return `\u2715 NOT CHECKED IN\n\n${where}\n${who}\n\n${res.reason}`;
 }
 
