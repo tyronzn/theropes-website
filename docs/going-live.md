@@ -401,6 +401,61 @@ account is linked** — not because of the flags in `nav.js`, which do not
 work: the hit still goes out with `npa=0` whichever way they are set.
 Switch either setting on and that clause must change with it.
 
+## 6. The park's own mailbox — `tyron@theropes.co.za`
+
+Set up 2026-12-29 with **Cloudflare Email Routing**, which is free and needs no
+mailbox: it forwards to an address you already read.
+
+Why it exists: DocuSign's signup was refused on a personal address, and more
+importantly a **production Go-Live request from a generic domain (gmail,
+outlook) gets declined**. Building the whole template on a personal address and
+finding that out at the end is the expensive way round. An address on the park's
+own domain avoids it.
+
+It is also simply useful — `bookings@`, `info@` and the rest are now one routing
+rule each.
+
+### What was added to the zone
+
+| Type | Name | Value |
+|---|---|---|
+| MX | `theropes.co.za` | `route1/2/3.mx.cloudflare.net` (94 / 33 / 13) |
+| TXT | `theropes.co.za` | `v=spf1 include:_spf.mx.cloudflare.net ~all` |
+| TXT | `cf2024-1._domainkey` | Cloudflare's DKIM key |
+
+The records are **locked** by Email Routing — the DNS tab will not let you edit
+them while routing is on.
+
+### Why this did not break Resend
+
+The site sends **from `bookings@theropes.co.za`**, the root domain, so a new root
+SPF record is exactly the kind of change that quietly ruins deliverability.
+
+It does not here, because Resend's Return-Path is on the **`send.theropes.co.za`
+subdomain**, which keeps its own MX and SPF. SPF is evaluated against the
+envelope sender, not the `From:` header, so the root record never enters into it;
+DMARC still aligns on the `resend._domainkey` DKIM signature. `send.`,
+`resend._domainkey` and `_dmarc` were all confirmed untouched afterwards, and a
+real sign-in link was sent through the live site and accepted — the endpoint
+answers 503 when Resend fails, so a 200 is proof and not a guess.
+
+The root also still carries the **Search Console verification TXT** (section 5).
+Email Routing added to it rather than replacing it. Do not delete it.
+
+### The one step that cannot be automated
+
+A destination address must be **verified by its owner** before any rule can use
+it: Cloudflare emails a link and the rule form refuses with *"No verified
+destination addresses found"* until it is clicked.
+
+So: click the link in the Cloudflare mail that arrived at the destination, then
+add the rule — **Routing rules → Create routing rule**, pattern `tyron`, domain
+`theropes.co.za`, action *Send to an email*, destination the verified address.
+
+The **catch-all is deliberately left disabled**. Enabling it would forward mail
+addressed to anything at all on the domain, including the spam that follows a
+domain being published.
+
 ## Once all three are in
 
 Run a real booking end to end and watch it:

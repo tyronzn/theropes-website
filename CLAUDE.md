@@ -830,6 +830,33 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     — "Include HMAC Signature" must be switched on there with the same key.
     `docs/going-live.md` section 3e says so.
 
+29. **The park has its own mailbox now.** 2026-12-29. `tyron@theropes.co.za`,
+    forwarded to Tyron's own address by **Cloudflare Email Routing** — free, and
+    no mailbox to run.
+
+    It was added for DocuSign, whose signup refused a personal address, but the
+    real reason to keep it is that a **production Go-Live request from a generic
+    domain gets declined**. Discovering that after building the template would
+    have been costly.
+
+    The zone gained root `MX` and an SPF `TXT`, plus a Cloudflare DKIM key. That
+    is the dangerous part and it was checked: the site sends **from
+    `bookings@theropes.co.za`**, the root domain, but Resend's Return-Path is on
+    the `send.` subdomain, so SPF is evaluated there and the new root record
+    never applies. `send.`, `resend._domainkey` and `_dmarc` were confirmed
+    untouched, and a real sign-in link went through the live site afterwards —
+    `/api/account/login-link` answers 503 when mail fails, so a 200 proves it.
+
+    The Search Console TXT (item 26) is still on the root; Email Routing added
+    to it rather than replacing it.
+
+    **A destination must be verified by its owner before any rule can use it** —
+    the rule form refuses outright until the emailed link is clicked, so this
+    one step cannot be done for him. The **catch-all is left disabled** on
+    purpose: it would forward everything addressed to the domain, spam included.
+
+    Setup and the record table are in `docs/going-live.md` §6.
+
 ## Conventions
 
 - Plain ES modules, no build step, no framework. Keep it that way unless there's
