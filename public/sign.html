@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign Your Indemnity — The Ropes</title>
+<meta name="description" content="Sign the Liability Waiver and Indemnity Form for your session at The Ropes.">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800&family=Archivo:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/brand.css">
+<style>
+.wrap{max-width:620px;margin:0 auto;padding:28px 20px 72px}
+.mark{display:block;width:150px;margin:0 auto 26px}
+.who{text-align:center;margin:0 0 26px}
+.who h1{font-family:var(--f-cond);font-weight:800;font-style:italic;text-transform:uppercase;
+        font-size:clamp(26px,7vw,36px);line-height:1.05;color:var(--blush);margin:0}
+.who p{margin:8px 0 0;color:var(--mute);font-size:13.5px;letter-spacing:.03em}
+
+.card{background:var(--ink-2);border:1px solid var(--hair);border-radius:var(--r-lg);
+      padding:24px;margin:0 0 20px}
+.card h2{font-family:var(--f-cond);font-weight:800;font-style:italic;text-transform:uppercase;
+         letter-spacing:.02em;font-size:21px;color:var(--blush);margin:0 0 14px}
+
+/* CPA s49: the exclusion has to be conspicuous, not buried. This is its own
+   step, blush on ink with the brand rule, and the pad is unreachable until
+   it has been read and ticked. */
+.notice{border:2px solid var(--blush);border-radius:var(--r-lg);padding:24px;margin:0 0 20px;
+        background:linear-gradient(180deg,rgba(232,200,200,.07),transparent)}
+.notice h2{color:var(--blush)}
+.notice p{margin:0;font-size:15.5px;line-height:1.7;color:#E6DEDE}
+
+.read{max-height:46vh;overflow-y:auto;border:1px solid var(--hair-2);border-radius:var(--r-sm);
+      padding:18px;background:var(--ink);font-size:14px;line-height:1.65;color:#D8D0D0}
+.read .risk,.read .risk-h,.read .risk-sub,.read .risk-cols{margin-bottom:10px}
+.read .statement{margin:14px 0;padding:12px 14px;border-left:3px solid var(--blush);
+                 color:var(--blush-2);font-style:italic}
+.read details{margin:0 0 10px;border-bottom:1px solid var(--hair-2);padding-bottom:10px}
+.read summary{cursor:pointer;font-family:var(--f-cond);font-weight:700;letter-spacing:.03em;
+              text-transform:uppercase;color:var(--blush-2);font-size:15px}
+.read ol{margin:10px 0 0;padding:0;list-style:none}
+.read li{display:flex;gap:10px;margin:0 0 8px}
+.read li i{flex:0 0 32px;font-style:normal;color:var(--blush);font-weight:600}
+.scrolled{margin:12px 0 0;font-size:13px;color:var(--mute)}
+.scrolled.done{color:var(--blush-2)}
+
+label.f{display:block;margin:0 0 14px}
+label.f span{display:block;font-family:var(--f-cond);font-weight:700;letter-spacing:.07em;
+             text-transform:uppercase;font-size:12.5px;color:var(--blush-2);margin:0 0 6px}
+input[type=text]{width:100%;background:var(--ink);border:1px solid var(--hair);color:#EDE7E7;
+      border-radius:var(--r-sm);padding:12px 14px;font:500 15px var(--f-body)}
+input[type=text]:focus{outline:none;border-color:var(--blush)}
+
+.pad{position:relative;background:#fff;border-radius:var(--r-sm);touch-action:none}
+.pad canvas{display:block;width:100%;height:170px;border-radius:var(--r-sm)}
+.pad .hint{position:absolute;left:0;right:0;bottom:16px;text-align:center;color:#9a9a9a;
+           font-size:13px;pointer-events:none;letter-spacing:.04em}
+.pad.inked .hint{display:none}
+.padbar{display:flex;justify-content:space-between;align-items:center;margin:8px 0 0}
+.padbar button{background:none;border:none;color:var(--mute);font:600 13px var(--f-body);
+               cursor:pointer;padding:4px 0;text-decoration:underline}
+.dec{margin:0 0 16px;font-size:14px;line-height:1.65;color:#D8D0D0}
+
+.ack{display:flex;gap:12px;align-items:flex-start;margin:18px 0 0;cursor:pointer}
+.ack input{margin-top:3px;width:18px;height:18px;accent-color:var(--blush);flex:0 0 auto}
+.ack span{font-size:14px;line-height:1.6;color:#D8D0D0}
+
+.go{width:100%;margin-top:20px}
+.go:disabled{opacity:.4;cursor:not-allowed}
+.err{margin:14px 0 0;padding:12px 14px;border:1px solid var(--blush);border-radius:var(--r-sm);
+     color:var(--blush);font-size:14px;line-height:1.6}
+.ok{text-align:center;padding:10px 0 0}
+.ok .tick{width:54px;height:54px;margin:0 auto 18px;border:2px solid var(--blush);
+          transform:skewX(-11deg);display:flex;align-items:center;justify-content:center}
+.ok .tick b{transform:skewX(11deg);color:var(--blush);font-size:26px;line-height:1}
+.meta{margin:18px 0 0;padding:14px 16px;border:1px solid var(--hair-2);border-radius:var(--r-sm);
+      color:var(--mute);font-size:12.5px;line-height:1.7;word-break:break-all;text-align:left}
+.minor{margin:16px 0 0;padding:14px 16px;border:1px solid var(--hair-2);border-radius:var(--r-sm);
+       color:var(--mute);font-size:13.5px;line-height:1.6}
+.back{display:block;text-align:center;margin:26px 0 0;color:var(--mute);font-size:13.5px}
+.load{text-align:center;color:var(--mute);line-height:1.7;margin-top:40px}
+.hide{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a href="/"><img class="mark" src="/the-ropes-logo.svg" alt="The Ropes"></a>
+  <div id="out"><p class="load">Loading your indemnity…</p></div>
+  <a class="back" href="/account">All my bookings →</a>
+</div>
+
+<script>
+const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g,
+  c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+
+const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const when = (date, hour) => {
+  const d = new Date(date + 'T12:00:00');
+  return DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' · '
+       + String(hour).padStart(2,'0') + ':00';
+};
+
+const TOKEN = new URLSearchParams(location.search).get('t') || '';
+const out = document.getElementById('out');
+
+/* A signature pad that produces an SVG path, not a raster. The path is what
+   is stored and what renders back years later at any size; a PNG of a
+   finger-drawn line is bigger and worse. Coordinates are normalised to a
+   fixed 600x200 box so the mark is independent of the device it was drawn on. */
+function pad(el){
+  const cv = el.querySelector('canvas');
+  const ctx = cv.getContext('2d');
+  const W = 600, H = 200;
+  let parts = [], cur = null, drawn = false, sized = false;
+
+  const fit = () => {
+    const r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+    // A hidden element measures 0x0, and a 0-wide backing store swallows every
+    // stroke silently - the hint disappears, the pad looks used, and nothing
+    // is drawn. The pads are built while the form is still collapsed behind
+    // the reading step, so this is the normal first call, not an edge case.
+    if (!r.width || !r.height) return;
+    sized = true;
+    cv.width = r.width * dpr; cv.height = r.height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#111';
+    redraw(r.width, r.height);
+  };
+  const redraw = (w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    for(const seg of parts){
+      ctx.beginPath();
+      seg.forEach((p, i) => {
+        const x = p[0] / W * w, y = p[1] / H * h;
+        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      });
+      ctx.stroke();
+    }
+  };
+  const at = e => {
+    const r = cv.getBoundingClientRect();
+    // Guard the divide. A zero-wide box yields NaN coordinates, which draw
+    // nothing and serialise to a path the API rejects - a pad that looks used
+    // and signs nothing. Belt and braces with fit() below.
+    if (!r.width || !r.height) return [0, 0];
+    return [ +((e.clientX - r.left) / r.width * W).toFixed(1),
+             +((e.clientY - r.top) / r.height * H).toFixed(1) ];
+  };
+
+  cv.addEventListener('pointerdown', e => {
+    // The first touch is the last chance to get the geometry right, if the
+    // observer has not fired yet. Not `!cv.width`: an unsized canvas reports
+    // the HTML default of 300x150, so that test never fires.
+    if (!sized) fit();
+    // Capture keeps the stroke alive if the finger leaves the box mid-letter.
+    // It is a nicety, not a requirement, and it throws on some synthetic and
+    // assistive input - so losing it must not cost the signature.
+    try { cv.setPointerCapture(e.pointerId); } catch {}
+    cur = [at(e)]; parts.push(cur); drawn = true;
+    el.classList.add('inked');
+    const r = cv.getBoundingClientRect(); redraw(r.width, r.height);
+    el.dispatchEvent(new CustomEvent('ink', { bubbles:true }));
+  });
+  cv.addEventListener('pointermove', e => {
+    if(!cur) return;
+    cur.push(at(e));
+    const r = cv.getBoundingClientRect(); redraw(r.width, r.height);
+  });
+  const stop = () => { cur = null; };
+  cv.addEventListener('pointerup', stop);
+  cv.addEventListener('pointercancel', stop);
+  cv.addEventListener('pointerleave', stop);
+
+  // Refit whenever the box actually has a size: on reveal, on rotate, on
+  // resize. Setting cv.width does not change the CSS box, so this cannot loop.
+  new ResizeObserver(fit).observe(cv);
+  addEventListener('resize', fit);
+  requestAnimationFrame(fit);
+
+  return {
+    clear(){
+      parts = []; cur = null; drawn = false;
+      el.classList.remove('inked');
+      const r = cv.getBoundingClientRect(); redraw(r.width, r.height);
+      el.dispatchEvent(new CustomEvent('ink', { bubbles:true }));
+    },
+    get drawn(){ return drawn; },
+    path(){
+      return parts.filter(s => s.length)
+        .map(s => 'M' + s.map(p => p[0] + ' ' + p[1]).join(' L')).join(' ');
+    },
+  };
+}
+
+function signerBlock(id, title, declaration, withRelationship){
+  return `
+    <div class="card">
+      <h2>${esc(title)}</h2>
+      <p class="dec">${esc(declaration)}</p>
+      <label class="f"><span>Full name</span>
+        <input type="text" id="${id}-name" autocomplete="name" placeholder="As it appears on your ID"></label>
+      ${withRelationship ? `<label class="f"><span>Relationship to the participant</span>
+        <input type="text" id="${id}-rel" placeholder="Mother, father, legal guardian"></label>` : ''}
+      <label class="f"><span>Signature</span></label>
+      <div class="pad" id="${id}-pad"><canvas></canvas><span class="hint">Sign here with your finger</span></div>
+      <div class="padbar"><span style="color:var(--mute);font-size:12.5px">Draw your usual signature</span>
+        <button type="button" id="${id}-clear">Clear</button></div>
+    </div>`;
+}
+
+(async () => {
+  if(!TOKEN){
+    out.innerHTML = '<p class="load">This link is missing its code. Open the one from your confirmation email.</p>';
+    return;
+  }
+
+  let v;
+  try {
+    const res = await fetch('/api/sign?t=' + encodeURIComponent(TOKEN));
+    if(!res.ok) throw new Error('nope');
+    v = await res.json();
+  } catch (e) {
+    out.innerHTML = '<p class="load">We could not find that indemnity. Check the link from your confirmation email, or <a href="/account">sign in</a> to see your bookings.</p>';
+    return;
+  }
+
+  const head = `
+    <div class="who">
+      <h1>${esc(v.rider.name)}</h1>
+      <p>${esc(when(v.booking.slotDate, v.booking.slotHour))} · ${esc(v.booking.ref)}</p>
+    </div>`;
+
+  if(!v.signable){
+    out.innerHTML = head + `<div class="card"><h2>Nothing to sign</h2>
+      <p class="dec">This booking is ${esc(v.booking.status)}, so there is no indemnity to sign.</p></div>`;
+    return;
+  }
+
+  if(v.signed){
+    out.innerHTML = head + done(v);
+    return;
+  }
+
+  const needGuardian = v.needs.includes('guardian');
+
+  out.innerHTML = head + `
+    <div class="notice">
+      <h2>Read this first</h2>
+      <p>${esc(v.notice)}</p>
+    </div>
+
+    <div class="card">
+      <h2>The form you are signing</h2>
+      <div class="read" id="read">${v.waiver.html}</div>
+      <p class="scrolled" id="scrolled">Scroll to the end of the form to carry on.</p>
+    </div>
+
+    <div id="forms" class="hide">
+      ${signerBlock('p', 'Participant', v.declarations.participant, false)}
+      ${needGuardian ? signerBlock('g', 'Parent or guardian', v.declarations.guardian, true) : ''}
+      ${needGuardian ? '<p class="minor">This rider is under 18, so a parent or guardian must sign as well and must be at the park for the whole session.</p>' : ''}
+      <label class="ack"><input type="checkbox" id="ack">
+        <span>I have read the notice above and the form in full, I understand that I am
+        giving up legal rights, and I am signing this of my own free will.</span></label>
+      <button class="btn btn-solid go" id="go" disabled><span>Sign and send</span></button>
+      <div id="err"></div>
+    </div>`;
+
+  /* The clauses open by default here. On the reading copy they collapse to
+     keep the page short; on the thing you are about to sign, hiding the terms
+     behind a tap is exactly what s49 is about. */
+  document.querySelectorAll('#read details').forEach(d => d.open = true);
+
+  const readEl = document.getElementById('read');
+  const scrolled = document.getElementById('scrolled');
+  const forms = document.getElementById('forms');
+  const ack = document.getElementById('ack');
+  const go = document.getElementById('go');
+
+  const pP = pad(document.getElementById('p-pad'));
+  const pG = needGuardian ? pad(document.getElementById('g-pad')) : null;
+  document.getElementById('p-clear').onclick = () => pP.clear();
+  if(needGuardian) document.getElementById('g-clear').onclick = () => pG.clear();
+
+  let reachedEnd = false;
+  const checkRead = () => {
+    if(reachedEnd) return;
+    const atEnd = readEl.scrollTop + readEl.clientHeight >= readEl.scrollHeight - 24;
+    if(!atEnd) return;
+    reachedEnd = true;
+    scrolled.textContent = 'You have read to the end of the form.';
+    scrolled.classList.add('done');
+    forms.classList.remove('hide');
+    refresh();
+  };
+  readEl.addEventListener('scroll', checkRead);
+  requestAnimationFrame(checkRead);   // a short form may already be at its end
+
+  const refresh = () => {
+    const nameOk = (document.getElementById('p-name').value || '').trim().length >= 3;
+    const gOk = !needGuardian || (
+      (document.getElementById('g-name').value || '').trim().length >= 3 &&
+      (document.getElementById('g-rel').value || '').trim().length >= 3 &&
+      pG.drawn);
+    go.disabled = !(reachedEnd && ack.checked && nameOk && pP.drawn && gOk);
+  };
+  document.addEventListener('input', refresh);
+  document.addEventListener('ink', refresh);
+
+  go.onclick = async () => {
+    go.disabled = true;
+    go.querySelector('span').textContent = 'Sending…';
+    document.getElementById('err').innerHTML = '';
+
+    const payload = {
+      acknowledged: ack.checked,
+      participant: {
+        name: document.getElementById('p-name').value,
+        svg: pP.path(),
+      },
+    };
+    if(needGuardian) payload.guardian = {
+      name: document.getElementById('g-name').value,
+      relationship: document.getElementById('g-rel').value,
+      svg: pG.path(),
+    };
+
+    try {
+      const res = await fetch('/api/sign?t=' + encodeURIComponent(TOKEN), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({}));
+      if(!res.ok) throw new Error(body.error || 'That did not go through.');
+
+      const fresh = await (await fetch('/api/sign?t=' + encodeURIComponent(TOKEN))).json();
+      out.innerHTML = head + done(fresh);
+    } catch (e) {
+      document.getElementById('err').innerHTML = '<p class="err">' + esc(e.message) + '</p>';
+      go.disabled = false;
+      go.querySelector('span').textContent = 'Sign and send';
+    }
+  };
+})();
+
+/* The receipt. It shows the hashes on purpose: this is the rider's own copy
+   of what was recorded, and it is the same value stored against the booking,
+   so neither side can quietly change it afterwards. */
+function done(v){
+  const rows = (v.signatures || []).map(s =>
+    `<div><b style="color:var(--blush-2)">${esc(s.role === 'guardian' ? 'Parent or guardian' : 'Participant')}</b>
+     — ${esc(s.name)}, ${esc(String(s.at).replace('T',' ').slice(0,16))}<br>${esc(s.hash)}</div>`).join('');
+  return `
+    <div class="card ok">
+      <div class="tick"><b>&#10003;</b></div>
+      <h2 style="text-align:center">Signed</h2>
+      <p class="dec" style="text-align:center">That is your indemnity done. Show your ticket
+      code at the container and staff will check you in.</p>
+      <a class="btn btn-solid" style="width:100%" href="/ticket?t=${encodeURIComponent(TOKEN)}"><span>Open my ticket →</span></a>
+      <div class="meta"><b style="color:var(--blush-2)">Your record</b><br>
+        Waiver version ${esc(v.waiver.version)}<br>
+        Document hash ${esc(v.waiver.hash)}<br><br>${rows}</div>
+    </div>`;
+}
+</script>
+</body>
+</html>

@@ -86,10 +86,11 @@ const TOKEN = new URLSearchParams(location.search).get('t') || '';
     state = ['', 'Signed and ready', 'Show this code at the container and staff will check you in.'];
   } else if(t.indemnity === 'declined'){
     state = ['stop', 'Indemnity refused', 'The indemnity for this rider was declined, so you cannot ride. Talk to staff.'];
-  } else if(t.indemnity === 'sent'){
-    state = ['stop', 'Not signed yet', 'The indemnity is in your inbox and has not been signed. No signature, no riding — sign it before you travel and this code will let you through.'];
   } else {
-    state = ['stop', 'No indemnity yet', 'We have not sent your indemnity. Nobody rides without one, so get hold of us before you travel.'];
+    /* The waiver is signed in place now, so an unsigned rider is never told
+       to go and wait for an email — the thing they need is one tap away on
+       the page they are already looking at. */
+    state = ['stop', 'Not signed yet', 'No signature, no riding. It takes a minute on your phone, and this code will let you through once it is done.', true];
   }
 
   out.innerHTML = `
@@ -104,6 +105,8 @@ const TOKEN = new URLSearchParams(location.search).get('t') || '';
         <p>Staff scan this with their phone. It is yours alone — one code per rider, not per booking.</p>
       </div>
       <p class="state ${state[0]}"><b>${esc(state[1])}</b>${esc(state[2])}</p>
+      ${state[3] ? `<div style="padding:0 24px 24px"><a class="btn btn-solid" style="width:100%"
+         href="/sign?t=${encodeURIComponent(TOKEN)}"><span>Sign my indemnity →</span></a></div>` : ''}
     </div>
     ${t.minor ? '<p class="minor">This rider is under 18, so a parent or guardian has to be at the park for the whole session and must counter-sign the indemnity.</p>' : ''}`;
 })();

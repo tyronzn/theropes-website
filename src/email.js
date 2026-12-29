@@ -56,34 +56,40 @@ export const loginLinkHtml = (link, minutes, origin = 'https://theropes.co.za') 
  * booking for four carries four links; they are not interchangeable.
  */
 /**
- * What the email says about the indemnity depends on what actually happened,
- * because this is a promise the customer acts on. Telling someone to watch
- * for an email that was never sent leaves them waiting, and then turned away
- * at the water by the check-in gate — the worst of both.
+ * The indemnity, as a link per rider.
  *
- * `sent` is the number of envelopes that genuinely went out. It is 0 whenever
- * DocuSign is not configured, which is the live state today.
+ * This used to describe envelopes that were supposedly on their way, and sent
+ * none, because DocuSign had no secrets set — a customer told to watch for
+ * mail that never came, then refused at the water by the check-in gate. That
+ * failure is item 21, and the shape of this block still answers it: it
+ * promises nothing it has not just handed over. The link IS the thing.
+ *
+ * Riders who have already signed are left out rather than nagged.
  */
-const waiverLine = (riders, sent, origin) => {
-  const total = Number(riders) || 1;
-  const out = Number(sent) || 0;
+const signBlock = (riders, origin) => {
   const grey = 'color:#938689';
   const strong = '<strong style="color:#E8C8C8">Nobody rides without one.</strong>';
 
-  if (out >= total) return `
-    <p style="${grey}">Every rider signs their own indemnity — those are on their way in
-      separate emails. ${strong}</p>`;
+  if (!riders.length) return `
+    <p style="${grey}">Every rider signs an indemnity before going on the water — you can read
+      it at <a href="${origin}/waiver" style="color:#E8C8C8">theropes.co.za/waiver</a>. ${strong}</p>`;
 
-  if (out > 0) return `
-    <p style="${grey}">${out} of ${total} indemnity forms are on their way in separate
-      emails. We'll be in touch about the ${total - out === 1 ? 'other one' : `other ${total - out}`}
-      before your session. ${strong}</p>`;
+  const left = riders.filter(r => !r.signed);
+  if (!left.length) return `
+    <p style="${grey}">Every rider's indemnity is signed. ${strong}</p>`;
 
-  // Nothing went out. Promise nothing; say what is true and what happens next.
   return `
-    <p style="${grey}">Every rider signs an indemnity before going on the water. We'll sort
-      yours out before your session — you can read it first at
-      <a href="${origin}/waiver" style="color:#E8C8C8">theropes.co.za/waiver</a>. ${strong}</p>`;
+    <p style="margin:26px 0 8px;text-transform:uppercase;letter-spacing:.06em;font-weight:700">
+      Sign your indemnity</p>
+    <p style="${grey};margin:0 0 14px;font-size:14px">One per rider, signed on your own phone
+      before you come. It takes a minute. ${strong}</p>
+    ${left.map(r => `
+      <p style="margin:0 0 10px">
+        <a href="${r.signUrl}" style="display:inline-block;background:#E8C8C8;color:#0F0F0F;
+           text-decoration:none;font-weight:800;text-transform:uppercase;padding:11px 20px;
+           font-size:14px">Sign for ${r.name}</a></p>`).join('')}
+    <p style="${grey};font-size:13px;margin:14px 0 0">Under 18? A parent or guardian signs on
+      the same link, and has to be at the park for the whole session.</p>`;
 };
 
 export const confirmationHtml = (b, tickets = [], origin = 'https://theropes.co.za') => `
@@ -96,7 +102,7 @@ export const confirmationHtml = (b, tickets = [], origin = 'https://theropes.co.
     ${b.status === 'awaiting_approval'
       ? '<p style="color:#938689">Pending approval in the Home Towers group — we\'ll confirm shortly.</p>'
       : ''}
-    ${waiverLine(b.riders, b.indemnitySent, origin)}
+    ${signBlock(tickets, origin)}
     ${tickets.length ? `
       <p style="margin:26px 0 8px;text-transform:uppercase;letter-spacing:.06em;font-weight:700">
         Check-in codes</p>

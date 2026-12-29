@@ -1,6 +1,6 @@
 import { Slot } from './slot.js';
 import { provider } from './payments/index.js';
-import { sendIndemnity, parseConnectEvent, verifyConnect } from './docusign.js';
+import { signView, submitSignature } from './signing.js';
 import { newToken, qrSvg, checkinLink, ticket as readTicket } from './checkin.js';
 import { send, confirmationHtml } from './email.js';
 import { handleAccount, verifyLink, sweepAccountTokens } from './account.js';
@@ -224,12 +224,14 @@ async function finalise(env, bookingId) {
     }
   }
 
-  // One envelope per rider. Each is tried on its own: a single rider whose
-  // envelope fails must not cost the others theirs, and the booking still
-  // settles either way — an unsigned rider is stopped at check-in, not here,
-  // because the money is already taken and refunds are not automated.
+  // The waiver is signed in place now, on the rider's own device, from the
+  // link below — src/signing.js owns that. There is no envelope to send and
+  // nothing here can fail on its own, which is most of why it replaced
+  // DocuSign. An unsigned rider is still stopped at check-in rather than
+  // here, because the money is already taken and refunds are not automated.
   const riders = (await env.DB.prepare(
-    'SELECT id,position,name,dob,minor,emergency,checkin_token FROM rider WHERE booking_id=? ORDER BY position')
+    `SELECT id,position,name,dob,minor,emergency,checkin_token,indemnity_status
+       FROM rider WHERE booking_id=? ORDER BY position`)
     .bind(bookingId).all()).results || [];
 
   // Backfilled riders from before check-in existed have no token yet.
@@ -240,40 +242,36 @@ async function finalise(env, bookingId) {
       .bind(r.checkin_token, now(), r.id).run();
   }
 
-  // Counted, because the confirmation email must not promise an indemnity
-  // that was never sent. Today DocuSign has no secrets, so this stays 0.
-  let indemnitySent = 0;
-
-  for (const r of riders) {
-    try {
-      const envelopeId = await sendIndemnity(env, b, r);
-      await env.DB.prepare(
-        'UPDATE rider SET envelope_id=?,indemnity_status=?,updated_at=? WHERE id=?')
-        .bind(envelopeId, 'sent', now(), r.id).run();
-      if (r.position === 1 || riders.length === 1) {
-        await env.DB.prepare('UPDATE booking SET envelope_id=?,indemnity_status=?,updated_at=? WHERE id=?')
-          .bind(envelopeId, 'sent', now(), bookingId).run();
-      }
-      await log(env, bookingId, 'indemnity_sent', { rider: r.name, envelopeId });
-      indemnitySent++;
-    } catch (e) {
-      await log(env, bookingId, 'indemnity_failed', { rider: r.name, message: String(e) });
-    }
-  }
-
+  // One signing link and one ticket per rider. The same token serves both:
+  // it reads a ticket and it opens that rider's own waiver, and it still
+  // checks nobody in — only a bound staff chat does that.
   const tickets = riders.map(r => ({
     name: r.name, position: r.position,
     url: `${env.PUBLIC_ORIGIN}/ticket?t=${r.checkin_token}`,
+    signUrl: `${env.PUBLIC_ORIGIN}/sign?t=${r.checkin_token}`,
+    signed: r.indemnity_status === 'signed',
   }));
+
   // send() reports whether the mail actually left. A confirmation that
-  // vanishes silently is a customer with no reference and no ticket links,
-  // and Resend's dashboard was the only witness — so it is logged here.
+  // vanishes silently is a customer with no reference, no ticket and no way
+  // to reach their waiver, and Resend's dashboard was the only witness — so
+  // it is logged here.
   const delivered = await send(env, {
     to: b.email, subject: `The Ropes — booking ${b.id}`,
-    html: confirmationHtml({ ...b, status, indemnitySent }, tickets, env.PUBLIC_ORIGIN) });
+    html: confirmationHtml({ ...b, status }, tickets, env.PUBLIC_ORIGIN) });
+
+  // `sent` means the rider has been told where to sign. If the mail never
+  // left, that is not true, so the row stays at `none` — which the ticket
+  // page and the admin day sheet both report as such, rather than showing a
+  // rider waiting on an email nobody sent. That mistake is item 21.
+  if (delivered) {
+    await env.DB.prepare(
+      `UPDATE rider SET indemnity_status='sent',updated_at=?
+        WHERE booking_id=? AND indemnity_status='none'`).bind(now(), bookingId).run();
+  }
 
   await log(env, bookingId, delivered ? 'confirmation_sent' : 'confirmation_failed',
-            { to: b.email, indemnitySent, riders: riders.length });
+            { to: b.email, riders: riders.length });
 }
 
 async function paymentWebhook(env, request) {
@@ -286,43 +284,6 @@ async function paymentWebhook(env, request) {
       .bind(now(), bookingId).run();
     await log(env, bookingId, 'paid');
     await finalise(env, bookingId);
-  }
-  return json({ received: true });
-}
-
-async function docusignWebhook(env, request) {
-  // Raw text, not request.json(): the HMAC is over the exact bytes sent.
-  const raw = await request.text();
-
-  // Fail closed. Anyone who can reach this route could otherwise mark a rider
-  // as signed, and the check-in gate would wave through someone who has
-  // signed nothing.
-  const check = await verifyConnect(env, request, raw);
-  if (!check.ok) {
-    await log(env, null, 'indemnity_webhook_refused', { reason: check.reason });
-    return json({ error: 'forbidden' }, 403);
-  }
-
-  let body;
-  try { body = JSON.parse(raw); } catch { return json({ error: 'bad json' }, 400); }
-
-  const { envelopeId, signed, declined } = parseConnectEvent(body);
-  if (!envelopeId) return json({ received: true });
-  const status = signed ? 'signed' : declined ? 'declined' : 'sent';
-  await env.DB.prepare('UPDATE rider SET indemnity_status=?,updated_at=? WHERE envelope_id=?')
-    .bind(status, now(), envelopeId).run();
-  // The booking as a whole counts as signed only when every rider has signed.
-  const r = await env.DB.prepare('SELECT booking_id FROM rider WHERE envelope_id=?')
-    .bind(envelopeId).first();
-  if (r) {
-    const left = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM rider WHERE booking_id=? AND indemnity_status<>'signed'")
-      .bind(r.booking_id).first();
-    await env.DB.prepare('UPDATE booking SET indemnity_status=?,updated_at=? WHERE id=?')
-      .bind(left?.n ? (status === 'declined' ? 'declined' : 'sent') : 'signed', now(), r.booking_id).run();
-    await log(env, r.booking_id, `indemnity_${status}`, { envelopeId, outstanding: left?.n || 0 });
-  } else {
-    await log(env, null, `indemnity_${status}`, { envelopeId });
   }
   return json({ received: true });
 }
@@ -344,6 +305,14 @@ export default {
         if (p === '/api/rates' && request.method === 'GET') return await getRates(env, url);
         if (p === '/api/availability' && request.method === 'GET') return await getAvailability(env, url);
         if (p === '/api/bookings' && request.method === 'POST') return await createBooking(env, request);
+        // The waiver, signed in place. Same rider token as the ticket: it
+        // opens that rider's own form and nobody else's, and it still checks
+        // nobody in. See src/signing.js.
+        if (p === '/api/sign' && request.method === 'GET')
+          return await signView(env, url.searchParams.get('t'));
+        if (p === '/api/sign' && request.method === 'POST')
+          return await submitSignature(env, request, url.searchParams.get('t'));
+
         if (p === '/api/ticket' && request.method === 'GET') {
           const t = await readTicket(env, url.searchParams.get('t'));
           return t ? json(t) : json({ error: 'no such ticket' }, 404);
@@ -362,7 +331,6 @@ export default {
           });
         }
         if (p === '/api/webhooks/payment' && request.method === 'POST') return await paymentWebhook(env, request);
-        if (p === '/api/webhooks/docusign' && request.method === 'POST') return await docusignWebhook(env, request);
         if (p === '/api/webhooks/telegram' && request.method === 'POST') return await handleTelegramWebhook(env, request);
         if (p.startsWith('/api/bookings/') && request.method === 'GET') {
           const b = await env.DB.prepare(

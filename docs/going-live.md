@@ -124,168 +124,99 @@ Until then the check-in gate works but you cannot hand anyone their ticket.
 
 ---
 
-## 3. DocuSign — the indemnity
+## 3. The indemnity — signed here, no provider to set up
 
-The longest of the three, and six values rather than one. Nothing rides on it
-being quick: the check-in gate refuses an unsigned rider by default, so a
-delay here is a park that cannot check anyone in, not a park letting unsigned
-people onto the water.
+**There is nothing to buy and no secret to set.** This section used to be the
+longest in this file: seven secrets, an RSA key pair, a JWT consent grant, a
+template with six tabs, and an HMAC webhook. All of it is gone.
 
-Do all of it in the **demo** environment first
-(<https://developers.docusign.com>). Demo envelopes are free and real ones are
-not.
+DocuSign was dropped on 2026-12-29 after the arithmetic: one envelope per
+rider, four riders a slot, nine slots a day, six days a week. Even at a tenth
+of capacity that is well over a thousand envelopes a year, and DocuSign's
+cheapest API tier is $50/month for **40 a month**. The next tier is roughly
+$3,600 a year for 1,200.
 
-### 3a. Build the template
+The decisive part was legal, not financial. An **advanced electronic
+signature** under ECTA s13(1) has to come from a provider accredited by the
+South African Accreditation Authority — in practice LAWtrust or the Post
+Office. DocuSign is not accredited here, so a DocuSign signature on this
+waiver is an **ordinary electronic signature**: the same legal class as the
+one the site now produces itself. The money bought presentation, not validity.
 
-**Templates → New template.** Upload **`docs/the-ropes-waiver.pdf`**.
+### How it works
 
-That file is generated from `public/waiver.html`, the one web home of the
-waiver, so the signed form and the published page carry the same words and
-cannot drift apart. It is five pages: the risk notice, clauses 1 to 6, the
-parent/guardian consent, and a final signing page with the six fields below
-and both signature blocks. **Clause 4's under-the-influence declaration is
-already in it** — that was the outstanding amendment.
+A rider signs at **`/sign?t=<their check-in token>`** — the same token as
+their ticket, so one link in the confirmation email reaches both. The page
+makes them read the risk notice, scroll the full form, type their name and
+draw a signature; an under-18 gets a second block for a parent or guardian,
+who also gives their relationship.
 
-To rebuild it after editing the waiver page, serve the site and print the
-page to PDF:
+`src/signing.js` records it, `src/waiver.js` reads and hashes the wording from
+`public/waiver.html`, and the check-in gate is unchanged — it still refuses
+anyone whose `indemnity_status` is not `signed`.
 
-```powershell
-npx wrangler dev --port 8808 --local
-```
+### What is recorded, and why
 
-```powershell
-& "C:\Program Files\Google\Chrome\Application\chrome.exe" --headless --disable-gpu --no-pdf-header-footer --virtual-time-budget=12000 --print-to-pdf="$PWD\docs\the-ropes-waiver.pdf" "http://127.0.0.1:8808/waiver"
-```
+| Field | Why it is there |
+|---|---|
+| typed name, drawn signature | the mark itself |
+| rider name, DOB, booking, email, phone | identifies the signer (ECTA s15(3)) |
+| IP address, user agent | identifies the device it came from |
+| timestamp | when |
+| **waiver version + SHA-256 of the exact clause text** | proves *which wording* was agreed |
+| the declaration, verbatim | what they actually agreed to, not a reference to it |
+| acknowledgement flag | the CPA s49 notice was shown and ticked |
+| `row_hash` over all of the above | a later edit is detectable, not silent |
 
-The `@media print` block in `public/waiver.html` is what turns the dark site
-page into a black-on-white A4 form; the signing page exists only in print.
+The hash covers the clause **text**, not the page markup, so restyling the
+waiver does not invalidate every signature already taken while changing a
+single word does. That property was tested both ways.
 
-Two signing roles, named exactly:
-
-- `Participant`
-- `ParentGuardian`
-
-Six text tabs, labelled exactly — the code fills these by label, so a typo
-means an empty field on a signed indemnity:
-
-```
-booking_ref        session_slot       riders
-phone              dob                emergency_contact
-```
-
-One envelope goes out **per rider**, so `dob` and `emergency_contact` carry
-that rider's own values while `riders` is the size of the party. A rider under
-18 gets the `ParentGuardian` signer added automatically from their own `minor`
-flag.
-
-> `docs/waiver-amendment-2026-12-27.md` holds clause 4's under-the-influence
-> wording, which is on the website but **not yet in the PDF**. Fold it in
-> before you upload, and delete that file afterwards. No clause is renumbered,
-> so 5, 6 and the guardian block still match already-signed forms and no new
-> tab is needed.
-
-Copy the **Template ID** from the template's own page.
-
-### 3b. The app and the key pair
-
-**Settings → Apps and Keys.**
-
-1. **Add App and Integration Key.** Copy the **Integration Key** (a GUID).
-2. Under **Authentication**, choose the **JWT** flow.
-3. **Generate RSA** key pair. Copy the **private** key — DocuSign shows it once.
-   Keep the `-----BEGIN RSA PRIVATE KEY-----` header and footer: the code
-   strips them itself (`pemToPkcs8`).
-4. Add a redirect URI. It is never used by the JWT flow but the form demands
-   one: `https://theropes.co.za/`
-5. On the same page, copy your **User ID** (the API Username GUID — *not* your
-   email) and your **API Account ID**.
-
-### 3c. Grant consent — easy to miss
-
-JWT impersonation fails with `consent_required` until you approve it once, by
-hand, in a browser. Open this with your integration key substituted in:
+### Checking the records
 
 ```
-https://account-d.docusign.com/oauth/auth?response_type=code
-  &scope=signature%20impersonation
-  &client_id=YOUR_INTEGRATION_KEY
-  &redirect_uri=https://theropes.co.za/
+node scripts/verify-signatures.mjs            # local
+node scripts/verify-signatures.mjs --remote   # production
+node scripts/verify-signatures.mjs --booking TR-12345
 ```
 
-Sign in, approve. The redirect will land on a page that does nothing — that is
-fine, the consent is recorded. For production, the same URL on
-`account.docusign.com`.
+It recomputes every `row_hash` and names any row that no longer matches. Exit
+code 1 if anything failed, so it can be run on a schedule. **Keep this script
+with any export of the data** — it does not need the Worker, which is the
+situation that matters in a claim years from now.
 
-### 3d. Set the seven values
+### The archive bucket
 
-```
-npx wrangler secret put DOCUSIGN_INTEGRATION_KEY
-npx wrangler secret put DOCUSIGN_USER_ID
-npx wrangler secret put DOCUSIGN_ACCOUNT_ID
-npx wrangler secret put DOCUSIGN_PRIVATE_KEY
-npx wrangler secret put DOCUSIGN_TEMPLATE_ID
-npx wrangler secret put DOCUSIGN_BASE_URI
-npx wrangler secret put DOCUSIGN_WEBHOOK_SECRET
-```
+Every signature is also written once to the R2 bucket **`theropes-waivers`**
+(binding `WAIVERS`), and never rewritten. D1 stays canonical; this is
+redundancy against the risk that actually matters over the nine years a
+12-year-old's waiver has to be kept — a lost database, a closed account, a
+mistaken delete. It is deliberately **not** the gallery bucket, which is
+served to the public at `/media/<key>`.
 
-`DOCUSIGN_WEBHOOK_SECRET` is yours to invent — a long random string. Generate
-one and keep it to paste into the DocuSign console in 3e:
+If the binding is ever missing, signing still works and logs
+`waiver_archive_skipped` against the booking. A backup nobody knows is missing
+is worse than no backup.
 
-```powershell
-python -c "import secrets; print(secrets.token_urlsafe(32))"
-```
+### Paper fallback
 
-`DOCUSIGN_BASE_URI` is `https://demo.docusign.net` while you are testing and
-`https://xxx.docusign.net` once live — the exact host is on the Apps and Keys
-page. The code picks the matching auth host from it automatically, so there is
-no separate demo switch to remember.
+`docs/the-ropes-waiver.pdf` is still `public/waiver.html` printed, and the
+print-only panel at the foot of that page is still a signable form. Use it for
+a flat battery or a walk-up. **A form signed on paper does not reach the
+signature table by itself** — staff have to record it, and until they do the
+check-in gate will refuse that rider.
 
-### 3e. The Connect webhook — and it must be signed
+### What is still worth an attorney's hour
 
-Signed and declined events land at:
+Two things the code cannot fix, both independent of how the form is signed:
 
-```
-https://theropes.co.za/api/webhooks/docusign
-```
-
-That is what moves a rider from `sent` to `signed`, and `signed` is the only
-thing the check-in gate will accept. So this route decides who gets on the
-water, and **it refuses anything it cannot verify.**
-
-In the DocuSign console, under **Settings → Connect**, add an **HMAC key**
-whose value is the same string you set as `DOCUSIGN_WEBHOOK_SECRET`.
-
-There is no Connect *configuration* to create: this app asks for its own
-notifications per envelope (`eventNotification` on the envelope create call),
-not through an account-level Connect configuration. The HMAC **secret** is
-still account-level, which is why it is set on that screen. The envelope asks
-for the signature with `includeHMAC: 'true'`, which `src/docusign.js` sends on
-every envelope — DocuSign does not document what that flag defaults to for a
-per-envelope notification, so it is set explicitly rather than assumed.
-
-Both halves are needed: the account must have an HMAC key, and the envelope
-must ask for it. One without the other means unsigned deliveries.
-
-> This **fails closed, including when the secret is unset.** Until both sides
-> have the key, every delivery is refused with 403 and logged as
-> `indemnity_webhook_refused` with the reason. If riders stay `sent` after
-> they have plainly signed, look there first — the two keys do not match, or
-> HMAC is not switched on.
->
-> The reason it fails closed rather than open: without a signature check,
-> anyone who can post JSON to that URL can mark any rider as signed, and the
-> gate would then wave through somebody who has signed nothing. A refused
-> delivery costs a re-send; a forged one costs the indemnity.
-
-### 3f. Retention — the bit the console owns
-
-Signed PDFs live with DocuSign, not in D1. Deleting a booking row here does
-**not** delete the envelope over there, and `/legal#data` promises both. The
-retention report says so whenever a row that is due still has an envelope.
-Set a matching retention rule in the DocuSign console: three years, except an
-indemnity signed for an under-18, which is kept until that rider turns 21.
-
----
+1. **A parent cannot waive a minor's own claim.** The guardian block binds the
+   guardian. A rider who was 12 can still sue in their own name after turning
+   18. The park takes riders from 12.
+2. **CPA s51 voids any term excluding liability for gross negligence**, and
+   **s49** requires the indemnity to be brought conspicuously to the
+   consumer's attention. The signing page does the s49 part properly; whether
+   the *wording* survives s48/s51 is a lawyer's question.
 
 ## 4. Instagram feed (optional)
 

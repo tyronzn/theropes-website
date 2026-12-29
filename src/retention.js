@@ -96,12 +96,18 @@ export async function assess(env) {
     logRows = r?.n || 0;
   }
 
-  // Signed PDFs live with the e-signature provider, not in D1. Deleting a
-  // booking row here does not remove the envelope over there.
-  const envelopes = due.reduce((n, b) => {
-    const people = byBooking.get(b.id);
-    return n + (people ? people.filter(p => p.envelope_id).length : (b.envelope_id ? 1 : 0));
-  }, 0);
+  // Signatures are held here now, not with an e-signature provider, so a
+  // purge really does remove them — there is no copy in someone else's
+  // console to chase. The archive bucket is the one place that outlives this,
+  // and the note below says so when it holds anything due.
+  let signatures = 0;
+  if (due.length) {
+    const marks2 = due.map(() => '?').join(',');
+    const r = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM signature WHERE booking_id IN (${marks2})`)
+      .bind(...due.map(b => b.id)).first();
+    signatures = r?.n || 0;
+  }
 
   // IP addresses sit in the login-failure log. The published policy covers
   // booking data and says nothing about these, so they are reported, never cut.
@@ -116,10 +122,10 @@ export async function assess(env) {
     minorUntilAge: MINOR_UNTIL_AGE,
     due,
     held,
-    counts: { due: due.length, held: held.length, eventLog: logRows, envelopes },
+    counts: { due: due.length, held: held.length, eventLog: logRows, signatures },
     notes: [
-      envelopes
-        ? `${envelopes} of these still ${envelopes === 1 ? 'has' : 'have'} a signed envelope at the e-signature provider. Deleting the booking row here does not delete the PDF over there — that needs a retention rule in their console.`
+      signatures
+        ? `${signatures} signed ${signatures === 1 ? 'waiver goes' : 'waivers go'} with ${due.length === 1 ? 'this booking' : 'these bookings'}. These are the park's own evidence in a claim, and once purged they are gone from D1. Any copy in the waiver archive bucket has to be removed there separately.`
         : null,
       oldestLogin?.n
         ? `${oldestLogin.n} failed admin login ${oldestLogin.n === 1 ? 'record holds an IP address' : 'records hold IP addresses'}, oldest ${String(oldestLogin.oldest).slice(0, 10)}. Not covered by the published policy, so nothing here touches them.`
@@ -151,7 +157,11 @@ export async function purge(env, { dryRun = isDryRun(env) } = {}) {
   // event_log first: once the booking row is gone the link to it is lost.
   const logs = await env.DB.prepare(
     `DELETE FROM event_log WHERE booking_id IN (${marks})`).bind(...ids).run();
-  // rider has a foreign key onto booking, so its rows go first.
+  // signature has a foreign key onto rider, and rider one onto booking, so
+  // they go innermost first. A waiver is the most sensitive thing this table
+  // holds, and the policy at /legal#data is what says when it goes.
+  const signatures = await env.DB.prepare(
+    `DELETE FROM signature WHERE booking_id IN (${marks})`).bind(...ids).run();
   const people = await env.DB.prepare(
     `DELETE FROM rider WHERE booking_id IN (${marks})`).bind(...ids).run();
   const books = await env.DB.prepare(
@@ -161,12 +171,15 @@ export async function purge(env, { dryRun = isDryRun(env) } = {}) {
     'INSERT INTO event_log (booking_id,kind,detail,created_at) VALUES (?,?,?,?)')
     .bind(null, 'retention_purge',
           JSON.stringify({ cutoff: report.cutoff, bookings: ids.length,
-                           riders: people.meta?.changes ?? 0, held: report.held.length }),
+                           riders: people.meta?.changes ?? 0,
+                           signatures: signatures.meta?.changes ?? 0,
+                           held: report.held.length }),
           new Date().toISOString()).run();
 
   report.deleted = {
     bookings: books.meta?.changes ?? ids.length,
     riders: people.meta?.changes ?? 0,
+    signatures: signatures.meta?.changes ?? 0,
     eventLog: logs.meta?.changes ?? 0,
   };
   return report;

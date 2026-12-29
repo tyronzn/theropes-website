@@ -20,6 +20,16 @@ run_worker_first = ["/admin", "/admin.html", "/account/verify"]
 binding = "MEDIA"
 bucket_name = "theropes-gallery"
 
+# Signed waivers. A second copy of every signature, written once and never
+# rewritten, so the record survives a lost database over the nine years a
+# minor's waiver has to be kept. D1 stays canonical - this is redundancy.
+#
+# Deliberately NOT the gallery bucket: that one is served to the public at
+# /media/<key>, and a signed indemnity has no business behind a public route.
+[[r2_buckets]]
+binding = "WAIVERS"
+bucket_name = "theropes-waivers"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "theropes"
@@ -60,7 +70,4 @@ RETENTION_DRY_RUN = "true"   # "false" arms the purge; it deletes customer data
 # Secrets — set with `wrangler secret put <NAME>`, never commit:
 #   YOCO_SECRET_KEY          YOCO_WEBHOOK_SECRET
 #   STRIPE_SECRET_KEY        STRIPE_WEBHOOK_SECRET
-#   DOCUSIGN_INTEGRATION_KEY DOCUSIGN_USER_ID
-#   DOCUSIGN_ACCOUNT_ID      DOCUSIGN_PRIVATE_KEY   DOCUSIGN_TEMPLATE_ID
-#   DOCUSIGN_BASE_URI        DOCUSIGN_WEBHOOK_SECRET
 #   RESEND_API_KEY          TELEGRAM_BOT_TOKEN

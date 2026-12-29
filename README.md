@@ -26,12 +26,11 @@ Step-by-step, in the order worth doing them: [docs/going-live.md](docs/going-liv
 |---|---|
 | `YOCO_SECRET_KEY`, `YOCO_WEBHOOK_SECRET` | payments, if `PAYMENT_PROVIDER=yoco` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | payments, if `PAYMENT_PROVIDER=stripe` |
-| `DOCUSIGN_INTEGRATION_KEY`, `DOCUSIGN_USER_ID`, `DOCUSIGN_ACCOUNT_ID`, `DOCUSIGN_PRIVATE_KEY`, `DOCUSIGN_TEMPLATE_ID`, `DOCUSIGN_BASE_URI` | indemnity forms |
 | `RESEND_API_KEY` | confirmation email |
 | `ADMIN_PASSWORD` | the admin view at `/admin` |
 
-DocuSign also needs a one-time consent grant — see the comment at the top of
-`src/docusign.js`.
+The indemnity needs no secret and no third party: it is signed on the site
+itself, at `/sign?t=<rider token>`. See `src/signing.js`.
 
 ## API
 
@@ -41,8 +40,9 @@ DocuSign also needs a one-time consent grant — see the comment at the top of
 | GET | `/api/availability?date=YYYY-MM-DD` | free seats per slot |
 | POST | `/api/bookings` | create booking, hold the seat, return checkout URL |
 | GET | `/api/bookings/:id` | booking status |
-| POST | `/api/webhooks/payment` | Yoco/Stripe → marks paid, sends indemnity |
-| POST | `/api/webhooks/docusign` | DocuSign Connect → marks indemnity signed |
+| POST | `/api/webhooks/payment` | Yoco/Stripe → marks paid, emails signing links |
+| GET | `/api/sign?t=` | that rider's waiver, its version and its hash |
+| POST | `/api/sign?t=` | record the signature(s); marks the rider signed |
 
 Admin, all behind the session cookie:
 

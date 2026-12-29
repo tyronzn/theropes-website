@@ -69,10 +69,12 @@ src/bookings …   booking lifecycle lives in index.js for now
 src/payments/    provider adapters behind one interface
 src/admin.js     admin auth (password secret + signed cookie) and admin API
 src/retention.js applies the retention periods published on /legal#data
-src/docusign.js  JWT grant auth + envelope creation + Connect webhook parsing
+src/signing.js   in-house waiver signing: the evidence record
+src/waiver.js    reads and hashes the clause text from public/waiver.html
 src/email.js     Resend
 schema.sql       D1 tables and seed rates
-migrations/      002 accounts, 003 telegram, 004 riders, 005 check-in
+migrations/      002 accounts, 003 telegram, 004 riders, 005 check-in,
+                 ... 012 signatures
 src/checkin.js   check-in: tokens, QR, and the one place that says yes or no
 ```
 
@@ -100,13 +102,16 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
    `/api/availability`, `/api/bookings`, then redirect to `redirectUrl`.
 2. **Create the D1 database** and paste the id into `wrangler.toml`.
 3. **Set the secrets** (see README) — none are committed.
-4. **DocuSign template.** `docs/the-ropes-waiver.pdf` is the file to upload,
-   and it is **generated from `public/waiver.html`** by printing that page —
-   see item 27. Tab labels: `booking_ref`, `session_slot`, `riders`, `phone`,
-   `dob`, `emergency_contact`, and roles `Participant` / `ParentGuardian`. One
-   envelope goes out **per rider** (item 15), so `dob` and `emergency_contact`
-   carry that rider's own values while `riders` stays the party size. No
-   secrets are set, so `sendIndemnity` fails into the log today.
+4. ~~**DocuSign template.**~~ **DocuSign was dropped entirely on 2026-12-29
+   — see item 30.** The waiver is signed on the site now. There is no
+   template, no envelope, no integration key and no webhook. Nothing in this
+   repo talks to an e-signature provider, and `docs/going-live.md` §3 explains
+   why rather than how to set one up.
+
+   `docs/the-ropes-waiver.pdf` survives as the **paper fallback** only, still
+   printed from `public/waiver.html` (item 27). A form signed on paper does
+   not reach the `signature` table by itself.
+
 5. ~~**Gallery**~~ — built; see items 19 (photos) and 20 (Instagram).
    **The API this item used to name is dead.** Meta shut the Instagram Basic
    Display API down on 4 December 2024 and left no consumer-app Instagram API
@@ -806,29 +811,17 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
 
     Rebuild instructions are in `docs/going-live.md` section 3a.
 
-28. **The DocuSign Connect webhook is verified, and fails closed.** 2026-12-29.
-    It previously did **no verification at all** — any POST to
-    `/api/webhooks/docusign` could set a rider to `signed`, which is the one
-    thing the check-in gate (item 16) exists to prevent. `DOCUSIGN_WEBHOOK_SECRET`
-    was already declared in `wrangler.toml`; no code ever read it.
+28. ~~**The DocuSign Connect webhook is verified, and fails closed.**~~
+    **Superseded by item 30 on 2026-12-29**, one day after it was written.
+    `/api/webhooks/docusign`, `verifyConnect`, the HMAC check and
+    `DOCUSIGN_WEBHOOK_SECRET` are all gone with `src/docusign.js`.
 
-    `verifyConnect()` checks DocuSign's HMAC-SHA256 over the **raw body**
-    (`request.text()`, never re-serialised JSON — that would change the bytes),
-    base64, in `X-DocuSign-Signature-1`, also accepting `-2` and `-3` during
-    key rotation.
-
-    **An unset secret refuses everything**, rather than falling back to trust.
-    A refusal is logged as `indemnity_webhook_refused` with its reason, so a
-    mismatch shows up as refusals instead of silence. The trade is deliberate:
-    a refused delivery costs a re-send, a forged one costs the indemnity.
-
-    Tested: no header 403, wrong signature 403, correct signature 200, correct
-    signature with the body swapped afterwards 403, and rotation header `-2`
-    200.
-
-    This also means the DocuSign console now owns something it did not before
-    — "Include HMAC Signature" must be switched on there with the same key.
-    `docs/going-live.md` section 3e says so.
+    The reasoning it rested on is still live and now sits in `src/signing.js`:
+    an unverified message must never be able to set a rider to `signed`,
+    because that is the one thing the check-in gate exists to prevent. The
+    answer is simply different — there is no inbound webhook to forge now, and
+    the only way to reach `signed` is a request carrying that rider's own
+    token, on a row guarded by a unique index.
 
 29. **The park has its own mailbox now.** 2026-12-29. `tyron@theropes.co.za`,
     forwarded to Tyron's own address by **Cloudflare Email Routing** — free, and
@@ -856,6 +849,68 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     purpose: it would forward everything addressed to the domain, spam included.
 
     Setup and the record table are in `docs/going-live.md` §6.
+
+30. **The waiver is signed here now, and DocuSign is gone.** 2026-12-29.
+    `src/signing.js`, `src/waiver.js`, `public/sign.html`, migration
+    `012_signatures.sql`, R2 bucket **`theropes-waivers`** bound as `WAIVERS`.
+
+    **Why.** One envelope per rider, four riders a slot, nine slots a day, six
+    days a week: over a thousand a year even at a tenth of capacity, against
+    DocuSign's cheapest API tier of $50/month for 40. But the deciding fact was
+    legal. An **advanced electronic signature** under ECTA s13(1) must come
+    from a provider accredited by the SAAA — LAWtrust or the Post Office, in
+    practice. DocuSign is not accredited in South Africa, so its signature on
+    this form is an **ordinary electronic signature**, the same legal class as
+    the one built here. *Spring Forest Trading v Wilberry* (SCA) confirms s13(1)
+    only bites where a **statute** demands a signature, which no statute does
+    for a liability waiver. The money bought presentation, not validity.
+
+    **The record.** A rider signs at `/sign?t=<check-in token>` — the same
+    token as their ticket, so one link reaches both and it still checks nobody
+    in. Each signature row carries the typed name, the drawn mark as an SVG
+    path, the rider's identity, IP, user agent, timestamp, the declaration
+    verbatim, the CPA s49 acknowledgement, **the waiver version and a SHA-256
+    of the exact clause text**, and a `row_hash` over all of it.
+
+    **The hash covers the text, not the markup.** Restyling `waiver.html` does
+    not invalidate signatures already taken; changing one word does. Tested
+    both ways. This is the one thing the in-house record does *better* than an
+    envelope: a signed PDF of a since-edited page cannot say which wording was
+    agreed, and clause 4 was edited two days before this was built.
+
+    **Append-only.** Nothing updates a `signature` row. The unique index on
+    `(rider_id, role)` is the concurrency guard, so a replay or a double tap
+    writes nothing and logs nothing — tested, a replayed submission with a
+    different name left the original untouched.
+
+    `scripts/verify-signatures.mjs` recomputes every `row_hash` and names any
+    row that no longer matches; exit 1 if any failed. **It does not need the
+    Worker**, which is the situation that matters in a claim years from now, so
+    keep it with any export. Tested by tampering: the edit was caught and the
+    R2 archive still held the original.
+
+    **The archive is not the gallery bucket.** That one is served publicly at
+    `/media/<key>`. `WAIVERS` is separate, written once per signature, never
+    rewritten. D1 stays canonical; this is redundancy against the nine-year
+    minor retention outliving a database. An unbound binding logs
+    `waiver_archive_skipped` rather than failing quietly — item 21's lesson.
+
+    **Retention follows.** `signature` has a foreign key onto `rider`, so the
+    purge deletes signatures first; verified that the FK genuinely refuses the
+    other order. There is no longer a provider console holding copies, so the
+    report says plainly that a purge really does destroy the park's evidence.
+
+    **`/legal` was corrected**, not just the code: it said the indemnity was
+    handled by an electronic signature provider, which is no longer true, and a
+    privacy notice that misdescribes where signatures live is its own problem.
+
+    **Two gaps code cannot close**, both independent of how the form is signed:
+    a parent **cannot** waive a minor's own delictual claim, so a rider who was
+    12 can still sue in their own name after 18 — and the park takes riders
+    from 12; and **CPA s51** voids any exclusion of liability for gross
+    negligence while **s49** requires conspicuous notice. The signing page does
+    s49 properly. Whether the wording survives s48/s51 is a lawyer's question,
+    and it is the open one.
 
 ## Conventions
 

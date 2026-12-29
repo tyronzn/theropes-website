@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Liability Waiver & Indemnity — The Ropes</title>
 <meta name="description" content="The Liability Waiver and Indemnity Form every rider at The Ropes signs before riding, including the risks and the under-18 parent or guardian consent.">
+  <!-- The version of the wording on this page. The signing page hashes the
+     text between the waiver:begin/end markers below and stores both against
+     every signature, so a signed record proves WHICH wording was agreed.
+     Bump this date whenever a clause changes. -->
+<meta name="waiver-version" content="2026-12-27">
   <link rel="canonical" href="https://theropes.co.za/waiver">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="The Ropes">
@@ -123,6 +128,7 @@
       <p class="lead" style="margin-top:14px">By registering and participating in activities at The Ropes, the participant acknowledges that they have read, understood and agree to the terms and conditions set out below. Every rider signs before getting on the water.</p>
     </div>
 
+    <!-- waiver:begin -->
     <div class="risk">
       <div class="risk-h">
         <svg width="42" height="42" viewBox="0 0 48 48" fill="none" stroke="#E8C8C8" stroke-width="3" stroke-linejoin="round" style="flex:none">
@@ -236,13 +242,16 @@
         </ol></div>
       </details>
     </div>
+    <!-- waiver:end -->
 
     <p style="margin-top:24px;font-size:14px;color:var(--mute)">This page reproduces The Ropes Liability Waiver &amp; Indemnity Form for reference. The signed form is the binding document.</p>
 
-    <!-- Print only. The screen page is the reading copy; this panel is what
-         makes the printed sheet a form that can be signed, and it carries the
-         six field labels the DocuSign template places its tabs on. Changing a
-         label here means changing it in src/docusign.js too. -->
+    <!-- Print only, and now the PAPER FALLBACK rather than the main route.
+         Riders sign at /sign on their own phone (src/signing.js). This panel
+         is what makes the printed sheet a form that can be signed by hand for
+         a flat battery, a lost link or a walk-up, and docs/the-ropes-waiver.pdf
+         is this page printed. A form signed on paper has to be recorded by
+         staff; it does not reach the signature table by itself. -->
     <div class="signblock">
       <h3>Participant details</h3>
       <div class="sg">
