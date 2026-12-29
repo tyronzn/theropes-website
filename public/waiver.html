@@ -83,6 +83,19 @@
   .sf label{display:block;font-size:7.6pt;letter-spacing:.06em;text-transform:uppercase}
   .sf span{display:block;border-bottom:1px solid #000;height:17pt}
   .sg2 .sf span{height:26pt}
+  /* Clause 2.3 points at a separate choice about marketing use. On the web
+     that is a tick on /sign; on paper it has to be an actual box, or the form
+     names a choice it does not offer. Both boxes left blank means nobody
+     asked, which is the same as the NULL the rider row starts with. */
+  .sopt{border:1px solid #666;padding:6pt 7pt;margin:2pt 0 0;break-inside:avoid}
+  .sopt p{margin:0 0 5pt;font-size:9.4pt}
+  .sbox{display:flex;gap:16pt;font-size:9.4pt}
+  .sbox b{font-weight:700}
+  .sbox i{display:inline-block;width:11pt;height:11pt;border:1px solid #000;
+    margin-right:5pt;vertical-align:-1.5pt}
+  /* A signed sheet with no version on it cannot be matched to a wording. */
+  .sver{margin:8pt 0 0;font-size:7.6pt;letter-spacing:.04em;text-transform:uppercase;
+    border-top:1px solid #999;padding-top:3pt}
 }
 </style>
 </head>
@@ -287,6 +300,21 @@
         <div class="sf"><label>Signature</label><span></span></div>
         <div class="sf"><label>Date</label><span></span></div>
       </div>
+
+      <h3>Photographs and video &mdash; optional</h3>
+      <div class="sopt">
+        <p>This is a separate choice and it is not a condition of anything. You
+        ride either way, and you may change your mind at any time. For a
+        participant under 18, the parent or guardian answers.</p>
+        <p class="sdec" style="margin:0 0 5pt">The Ropes may use photographs and
+        video of the participant on its website, social media and printed
+        material.</p>
+        <div class="sbox"><span><i></i><b>Yes</b></span><span><i></i><b>No</b></span></div>
+      </div>
+
+      <p class="sver">Form version <span id="wver">&mdash;</span> &middot;
+      the current wording is always at theropes.co.za/waiver &middot;
+      staff: record this form before the rider is checked in</p>
     </div>
   </div>
 </section>
@@ -324,6 +352,15 @@
 addEventListener('beforeprint', () => {
   document.querySelectorAll('details').forEach(d => d.open = true);
 });
+
+// The printed form carries its version, read from the same <meta> that
+// src/waiver.js hashes against — so the paper and the stored hash cannot
+// name different wordings.
+(() => {
+  const v = document.querySelector('meta[name="waiver-version"]');
+  const el = document.getElementById('wver');
+  if (v && el && v.content) el.textContent = v.content;
+})();
 </script>
 </body>
 </html>

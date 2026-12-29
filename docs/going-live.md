@@ -206,6 +206,40 @@ a flat battery or a walk-up. **A form signed on paper does not reach the
 signature table by itself** — staff have to record it, and until they do the
 check-in gate will refuse that rider.
 
+The printed panel carries the **form version**, read from the same
+`<meta name="waiver-version">` that `src/waiver.js` hashes, so a sheet signed
+months ago can still be matched to a wording. It also carries the **optional
+photographs and video tick**, because clause 2.3 names a separate choice and a
+form that names a choice it does not offer is worse than one that never
+mentions it. Both boxes left blank means nobody asked — the same as the `NULL`
+a `rider` row starts with, and not the same as a no.
+
+#### Reprinting it
+
+Whenever a clause changes, reprint. The panel lives **outside** the
+`waiver:begin`/`waiver:end` markers, so changing the panel alone does not move
+the document hash and does not invalidate signatures already taken; changing a
+clause does, which is the point.
+
+Serve `public/` and print it headlessly — no print dialog, no manual page
+setup, and the `@page` A4 size and margins come from the page's own CSS:
+
+```powershell
+python -m http.server 8899 --bind 127.0.0.1 --directory public
+```
+
+```powershell
+& "C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new --disable-gpu --disable-http-cache --no-pdf-header-footer --virtual-time-budget=8000 --print-to-pdf="docs\the-ropes-waiver.pdf" "http://127.0.0.1:8899/waiver.html"
+```
+
+`--disable-http-cache` matters: without it Chrome will happily reprint the
+copy it already had and the file size will not even change. Check the last
+page shows the version you expect before committing.
+
+By hand instead: open `/waiver`, Ctrl+P, destination **Save as PDF**, paper
+**A4**, margins **Default**, and **Headers and footers off** — the page sets
+its own margins and a browser header would print a URL across the form.
+
 ### What is still worth an attorney's hour
 
 Two things the code cannot fix, both independent of how the form is signed:

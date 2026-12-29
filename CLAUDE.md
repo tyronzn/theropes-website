@@ -806,10 +806,24 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     has been inconsistent about which.
 
     The last page is a **signing panel that exists only in print**: the six
-    DocuSign field labels, the participant declaration naming clause 4, and
-    both signature blocks. Its labels and `src/docusign.js` must agree.
+    participant fields, the declaration naming clause 4, both signature
+    blocks, the optional photographs tick (item 32) and a **form version
+    line**, which is read from the same `<meta name="waiver-version">` that
+    `src/waiver.js` hashes. A signed sheet with no version on it cannot be
+    matched to a wording, which is the whole point of keeping the hash.
+    (The DocuSign field labels this panel once had to agree with went with
+    item 30; there is no e-signature provider to agree with now.)
 
-    Rebuild instructions are in `docs/going-live.md` section 3a.
+    **The panel sits outside the `waiver:begin`/`waiver:end` markers**, so
+    editing it does not move the document hash and does not invalidate
+    signatures already taken. Editing a clause does — verified by byte-
+    comparing the hashed region before and after.
+
+    Rebuild instructions are in `docs/going-live.md` section 3a, which now
+    carries a headless Chrome one-liner rather than a walk through the print
+    dialog. **`--disable-http-cache` is not optional**: without it Chrome
+    reprints the copy it already had, and the output is byte-for-byte
+    identical to the stale one, which is a silent no-op.
 
 28. ~~**The DocuSign Connect webhook is verified, and fails closed.**~~
     **Superseded by item 30 on 2026-12-29**, one day after it was written.
@@ -989,9 +1003,12 @@ Nothing outside `src/payments/` may know which is live. Keep it that way.
     the document hash, which is the system working as intended; production had
     no signatures at the time, so nothing was orphaned.
 
-    **`docs/the-ropes-waiver.pdf` is now stale** — it still carries the old
-    clause 2.3 and the old version. It is printed from `public/waiver.html`
-    (item 27) and needs reprinting before any paper form is used.
+    **`docs/the-ropes-waiver.pdf` was reprinted** the same day and carries
+    the new clause 2.3 and version. Reprinting it showed up something the
+    web form had hidden: clause 2.3 now names a separate choice, and the
+    paper form had **nothing to make that choice with**. It now has a Yes/No
+    tick, with both boxes blank meaning nobody asked — the `NULL` state, not
+    a no. See item 27.
 
 ## Conventions
 
