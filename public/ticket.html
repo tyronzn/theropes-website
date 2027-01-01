@@ -56,10 +56,12 @@ const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g,
 
 const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-function when(date, hour){
+const hhmm = m => String(Math.floor(m/60)).padStart(2,'0') + ':' + String(m%60).padStart(2,'0');
+function when(date, startMin, minutes){
   const d = new Date(date + 'T12:00:00');
+  const s = startMin ?? 0, n = minutes ?? 60;
   return DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' · '
-    + String(hour).padStart(2,'0') + ':00';
+    + hhmm(s) + '–' + hhmm(s + n);
 }
 
 /* The token is the ticket. It is readable by whoever holds the link, which is
@@ -104,7 +106,7 @@ const TOKEN = new URLSearchParams(location.search).get('t') || '';
     <div class="tk">
       <div class="tk-top">
         <h1 class="tk-name">${esc(t.name)}</h1>
-        <p class="tk-when">${esc(when(t.slotDate, t.slotHour))}</p>
+        <p class="tk-when">${esc(when(t.slotDate, t.slotStart, t.slotMinutes))}</p>
         <p class="tk-ref">${esc(t.bookingRef)} · rider ${t.position} of ${t.riders}</p>
         ${t.dueCents ? '<p class="tk-due">Bring R' + (t.dueCents/100).toFixed(2).replace(/\.00$/,'') + ' — payable at the desk before you ride</p>' : ''}
       </div>

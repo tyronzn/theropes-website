@@ -13,6 +13,7 @@
  * which is bound separately — a leaked ticket link cannot check anyone in.
  */
 import qrcode from 'qrcode-generator';
+import { startOf, lengthOf } from './session.js';
 
 const now = () => new Date().toISOString();
 
@@ -56,7 +57,7 @@ export async function riderByToken(env, token) {
     `SELECT r.id, r.booking_id, r.position, r.name, r.dob, r.minor,
             r.indemnity_status, r.checked_in_at, r.checked_in_by, r.checkin_token,
             r.marketing_consent,
-            b.status AS booking_status, b.slot_date, b.slot_hour, b.riders,
+            b.status AS booking_status, b.slot_date, b.slot_hour, b.slot_start_min, b.slot_minutes, b.riders,
             b.name AS contact, b.phone, b.email,
             b.amount_cents, b.payment_method, b.paid_at
        FROM rider r JOIN booking b ON b.id = r.booking_id
@@ -155,7 +156,7 @@ export async function ticket(env, token) {
     position: r.position,
     riders: r.riders,
     slotDate: r.slot_date,
-    slotHour: r.slot_hour,
+    slotHour: r.slot_hour, slotStart: startOf(r), slotMinutes: lengthOf(r),
     minor: !!r.minor,
     status: r.booking_status,
     indemnity: r.indemnity_status,

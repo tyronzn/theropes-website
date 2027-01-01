@@ -35,17 +35,24 @@ binding = "DB"
 database_name = "theropes"
 database_id = "05533b21-5ffa-4dd0-8ecd-d26be565d2d3"
 
-# One object per time slot — serialises capacity so a slot can't oversell
+# One object per DAY — serialises reservation so two sessions can't overlap.
+# Was one per hour, which could not decide a 70-minute session atomically
+# because it spans two hours. See the docblock in src/day.js.
 [[durable_objects.bindings]]
-name = "SLOT"
-class_name = "Slot"
+name = "DAY"
+class_name = "Day"
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Slot"]
 
-# Sweeps holds that lapsed without payment. The Slot DO drops an expired hold
-# on its next read, so seats free themselves; this is what moves the booking
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Day"]
+deleted_classes = ["Slot"]
+
+# Sweeps holds that lapsed without payment. The Day DO drops an expired hold
+# on its next read, so sessions free themselves; this is what moves the booking
 # row to 'expired' in D1 rather than leaving it at awaiting_payment forever.
 # HOLD_MINUTES is 10, so a five-minute sweep catches one soon after it lapses.
 [triggers]
@@ -57,8 +64,9 @@ crons = ["*/5 * * * *", "15 1 * * *"]
 [vars]
 PARK_NAME = "The Ropes Cable Wake Park"
 PARK_TIMEZONE = "Africa/Johannesburg"
-SLOT_CAPACITY = "4"
-SLOT_MINUTES = "60"
+SLOT_CAPACITY = "4"          # the park's ceiling; rate.max_riders narrows it
+SLOT_MINUTES = "60"          # default session length, for a band that names none
+GRID_MINUTES = "15"          # sessions start on a quarter hour
 HOLD_MINUTES = "10"          # how long a slot is held while paying
 CLOSED_WEEKDAY = "1"         # Monday
 OPEN_HOUR = "8"

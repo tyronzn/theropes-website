@@ -1,4 +1,6 @@
 // Stripe Checkout — https://docs.stripe.com/api/checkout/sessions
+import { rangeOf } from '../session.js';
+
 export default {
   name: 'stripe',
 
@@ -13,7 +15,7 @@ export default {
       'line_items[0][price_data][currency]': 'zar',
       'line_items[0][price_data][unit_amount]': String(booking.amount_cents),
       'line_items[0][price_data][product_data][name]':
-        `${booking.riders} rider(s) — ${booking.slot_date} ${String(booking.slot_hour).padStart(2, '0')}:00`,
+        `${booking.riders} rider(s) — ${booking.slot_date} ${rangeOf(booking)}`,
     });
     const res = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',

@@ -166,7 +166,12 @@ const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Satur
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
 const rand = cents => 'R' + (cents / 100).toLocaleString('en-ZA', { maximumFractionDigits: 0 });
-const hhmm = h => String(h).padStart(2, '0') + ':00';
+/* Minutes from midnight, not an hour: a session can start at 08:15. A row
+   written before migration 020 falls back to its hour. */
+const hhmm = m => String(Math.floor(m/60)).padStart(2,'0') + ':' + String(m%60).padStart(2,'0');
+const startOf  = b => b.slot_start_min ?? (b.slot_hour || 0) * 60;
+const lengthOf = b => b.slot_minutes ?? 60;
+const rangeOf  = b => hhmm(startOf(b)) + '–' + hhmm(startOf(b) + lengthOf(b));
 
 function prettyDate(iso) {
   const [y, m, d] = iso.split('-').map(Number);
@@ -197,7 +202,7 @@ function card(b) {
   el.innerHTML =
     '<div><div class="when"></div><div class="meta"></div><span class="tag"></span></div>' +
     '<div><div class="amt"></div><div class="ref"></div></div>';
-  el.querySelector('.when').textContent = prettyDate(b.slot_date) + ' · ' + hhmm(b.slot_hour) + '–' + hhmm(b.slot_hour + 1);
+  el.querySelector('.when').textContent = prettyDate(b.slot_date) + ' · ' + rangeOf(b);
   el.querySelector('.meta').textContent = bits.join(' · ');
   const tag = el.querySelector('.tag');
   tag.textContent = text;
@@ -268,7 +273,7 @@ function render(bookings) {
   const today = new Date().toISOString().slice(0, 10);
   const live = ['confirmed', 'paid', 'awaiting_approval', 'awaiting_payment', 'held'];
   const upcoming = bookings.filter(b => b.slot_date >= today && live.includes(b.status))
-                           .sort((a, b) => a.slot_date.localeCompare(b.slot_date) || a.slot_hour - b.slot_hour);
+                           .sort((a, b) => a.slot_date.localeCompare(b.slot_date) || startOf(a) - startOf(b));
   const past = bookings.filter(b => !upcoming.includes(b));
 
   if (upcoming.length) list.appendChild(group('Coming up', null, upcoming));

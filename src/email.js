@@ -34,6 +34,7 @@ export async function send(env, { to, subject, html }) {
  * PUBLIC_ORIGIN; an image in an email must be absolute, there being no page
  * to be relative to.
  */
+import { rangeOf } from './session.js';
 const wordmark = origin => `
   <img src="${origin}/the-ropes-logo-email.png" alt="The Ropes" width="220"
        style="display:block;width:220px;max-width:70%;height:auto;border:0;margin:0 0 26px">`;
@@ -116,7 +117,7 @@ export const confirmationHtml = (b, tickets = [], origin = 'https://theropes.co.
     <h1 style="margin:0 0 4px;text-transform:uppercase">You're on the water</h1>
     <p style="font-size:28px;font-weight:800;margin:8px 0 20px">${b.id}</p>
     <p style="color:#938689">${b.riders} rider(s) on ${b.slot_date} at
-      ${String(b.slot_hour).padStart(2, '0')}:00.</p>
+      ${rangeOf(b)}.</p>
     ${b.status === 'awaiting_approval'
       ? '<p style="color:#938689">Pending approval in the Home Towers group — we\'ll confirm shortly.</p>'
       : ''}

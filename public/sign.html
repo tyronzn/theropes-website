@@ -105,10 +105,12 @@ const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g,
 
 const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const when = (date, hour) => {
+const hhmm = m => String(Math.floor(m/60)).padStart(2,'0') + ':' + String(m%60).padStart(2,'0');
+const when = (date, startMin, minutes) => {
   const d = new Date(date + 'T12:00:00');
+  const s = startMin ?? 0, n = minutes ?? 60;
   return DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' · '
-       + String(hour).padStart(2,'0') + ':00';
+       + hhmm(s) + '–' + hhmm(s + n);
 };
 
 const TOKEN = new URLSearchParams(location.search).get('t') || '';
@@ -239,7 +241,7 @@ function signerBlock(id, title, declaration, withRelationship){
   const head = `
     <div class="who">
       <h1>${esc(v.rider.name)}</h1>
-      <p>${esc(when(v.booking.slotDate, v.booking.slotHour))} · ${esc(v.booking.ref)}</p>
+      <p>${esc(when(v.booking.slotDate, v.booking.slotStart, v.booking.slotMinutes))} · ${esc(v.booking.ref)}</p>
     </div>`;
 
   if(!v.signable){

@@ -34,6 +34,7 @@
  */
 import { waiverDoc, DECLARATIONS, NOTICE, sha256Hex } from './waiver.js';
 import { riderByToken } from './checkin.js';
+import { startOf, lengthOf } from './session.js';
 
 const now = () => new Date().toISOString();
 
@@ -168,6 +169,7 @@ export async function signView(env, token) {
     },
     booking: {
       ref: r.booking_id, slotDate: r.slot_date, slotHour: r.slot_hour,
+      slotStart: startOf(r), slotMinutes: lengthOf(r),
       riders: r.riders, status: r.booking_status, email: r.email, phone: r.phone,
     },
     waiver: { version: doc.version, hash: doc.hash, html: doc.html },
@@ -327,7 +329,7 @@ export async function setMarketing(env, request, token) {
 const riderById = (env, id) => env.DB.prepare(
   `SELECT r.id, r.booking_id, r.position, r.name, r.dob, r.minor,
           r.indemnity_status, r.checked_in_at,
-          b.status AS booking_status, b.slot_date, b.slot_hour
+          b.status AS booking_status, b.slot_date, b.slot_hour, b.slot_start_min, b.slot_minutes
      FROM rider r JOIN booking b ON b.id = r.booking_id
     WHERE r.id = ?`).bind(id).first();
 

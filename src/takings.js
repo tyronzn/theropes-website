@@ -72,20 +72,20 @@ export async function takingsForDay(env, url) {
   /* Everything that was PAID in this park-day, whenever it was booked. */
   const { results: paid } = await env.DB.prepare(
     `SELECT id,name,email,amount_cents,payment_method,payment_kind,payment_note,
-            paid_at,paid_by,slot_date,slot_hour,riders,status
+            paid_at,paid_by,slot_date,slot_hour,slot_start_min,slot_minutes,riders,status
        FROM booking
       WHERE paid_at >= ? AND paid_at < ?
       ORDER BY paid_at`).bind(start, end).all();
 
   /* Everything still owed for riding ON this day. A different question. */
   const { results: owed } = await env.DB.prepare(
-    `SELECT id,name,email,amount_cents,slot_date,slot_hour,riders,status
+    `SELECT id,name,email,amount_cents,slot_date,slot_hour,slot_start_min,slot_minutes,riders,status
        FROM booking
       WHERE slot_date = ?
         AND payment_method = 'arrival'
         AND paid_at IS NULL
         AND status IN ('confirmed','paid')
-      ORDER BY slot_hour`).bind(day).all();
+      ORDER BY slot_start_min`).bind(day).all();
 
   const rows = paid || [];
   const atPark = rows.filter(r => r.payment_method === 'arrival');
@@ -108,7 +108,9 @@ export async function takingsForDay(env, url) {
       id: r.id, name: r.name, amount_cents: r.amount_cents,
       method: r.payment_method, kind: r.payment_kind, note: r.payment_note,
       by: r.paid_by, at: r.paid_at,
-      slot_date: r.slot_date, slot_hour: r.slot_hour, riders: r.riders, status: r.status,
+      slot_date: r.slot_date, slot_hour: r.slot_hour,
+      slot_start_min: r.slot_start_min, slot_minutes: r.slot_minutes,
+      riders: r.riders, status: r.status,
     })),
   });
 }

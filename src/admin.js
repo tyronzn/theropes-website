@@ -119,11 +119,6 @@ async function log(env, bookingId, kind, detail, actor) {
     .bind(bookingId, kind, d ? JSON.stringify(d) : null, now()).run();
 }
 
-const slotKey = (date, hour) => `${date}T${String(hour).padStart(2, '0')}`;
-const askSlot = (env, key, body) =>
-  env.SLOT.get(env.SLOT.idFromName(key))
-    .fetch('https://slot/', { method: 'POST', body: JSON.stringify(body) });
-
 /* ----------------------------------------------------------------- crypto */
 
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf)))
@@ -483,14 +478,14 @@ async function day(env, url) {
   if (!date) return json({ error: 'date required' }, 400);
 
   const { results: bookings } = await env.DB.prepare(
-    `SELECT b.id,b.status,b.slot_hour,b.riders,b.boards,b.day_passes,b.amount_cents,
+    `SELECT b.id,b.status,b.slot_hour,b.slot_start_min,b.slot_minutes,b.riders,b.boards,b.day_passes,b.amount_cents,
             b.name,b.email,b.phone,b.emergency,b.experience,b.notes,b.minor,
             b.indemnity_status,b.payment_method,b.paid_at,b.paid_by,b.payment_kind,b.payment_note,
             r.label AS rate_label
        FROM booking b JOIN rate r ON r.id = b.rate_id
       WHERE b.slot_date = ?
         AND b.status IN ('awaiting_payment','paid','awaiting_approval','confirmed')
-      ORDER BY b.slot_hour, b.created_at`).bind(date).all();
+      ORDER BY b.slot_start_min, b.created_at`).bind(date).all();
 
   // Who is actually riding, and whether each of them has signed. The day
   // sheet is what staff read at the gate, so a count is not enough.
@@ -595,14 +590,14 @@ async function bookings(env, url) {
 
   // Newest slot first: the thing being looked up is nearly always recent.
   const { results } = await env.DB.prepare(
-    `SELECT b.id,b.status,b.slot_date,b.slot_hour,b.riders,b.boards,b.day_passes,
+    `SELECT b.id,b.status,b.slot_date,b.slot_hour,b.slot_start_min,b.slot_minutes,b.riders,b.boards,b.day_passes,
             b.amount_cents,b.name,b.email,b.phone,b.minor,b.notes,
             b.indemnity_status,b.payment_provider,b.payment_ref,b.created_at,
             b.payment_method,b.paid_at,b.paid_by,b.payment_kind,b.payment_note,
             r.label AS rate_label
        FROM booking b JOIN rate r ON r.id = b.rate_id
        ${full}
-      ORDER BY b.slot_date DESC, b.slot_hour DESC, b.created_at DESC
+      ORDER BY b.slot_date DESC, b.slot_start_min DESC, b.created_at DESC
       LIMIT ?${fullArgs.length + 1} OFFSET ?${fullArgs.length + 2}`)
     .bind(...fullArgs, limit, offset).all();
 
@@ -630,12 +625,12 @@ async function bookings(env, url) {
 /** Home Towers guest bookings waiting on a thumbs up in the group. */
 async function pending(env) {
   const { results } = await env.DB.prepare(
-    `SELECT b.id,b.slot_date,b.slot_hour,b.riders,b.boards,b.day_passes,b.amount_cents,
+    `SELECT b.id,b.slot_date,b.slot_hour,b.slot_start_min,b.slot_minutes,b.riders,b.boards,b.day_passes,b.amount_cents,
             b.name,b.email,b.phone,b.emergency,b.notes,b.minor,
             b.indemnity_status,b.created_at,r.label AS rate_label
        FROM booking b JOIN rate r ON r.id = b.rate_id
       WHERE b.status='awaiting_approval'
-      ORDER BY b.slot_date, b.slot_hour`).all();
+      ORDER BY b.slot_date, b.slot_start_min`).all();
   return json({ bookings: results });
 }
 

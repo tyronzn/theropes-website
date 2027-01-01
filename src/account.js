@@ -197,13 +197,13 @@ async function myBookings(env, me) {
     // a customer-facing surface. It is swapped for a neutral one here in SQL
     // rather than in the template, so the label never leaves the database and
     // a later caller of this query cannot leak it by accident.
-    `SELECT b.id,b.status,b.slot_date,b.slot_hour,b.riders,b.boards,b.day_passes,
+    `SELECT b.id,b.status,b.slot_date,b.slot_hour,b.slot_start_min,b.slot_minutes,b.riders,b.boards,b.day_passes,
             b.amount_cents,b.indemnity_status,b.created_at,
             b.payment_method,b.paid_at,
             CASE WHEN r.public = 1 THEN r.label ELSE 'Member session' END AS rate_label
        FROM booking b JOIN rate r ON r.id = b.rate_id
       WHERE lower(b.email) = ?
-      ORDER BY b.slot_date DESC, b.slot_hour DESC`).bind(me.email).all();
+      ORDER BY b.slot_date DESC, b.slot_start_min DESC`).bind(me.email).all();
 
   // Each rider's own check-in code. The confirmation email carries these too,
   // but a customer who has lost that email can still get to them here.

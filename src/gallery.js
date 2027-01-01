@@ -200,7 +200,7 @@ export async function consentForDay(env, url) {
        FROM rider r JOIN booking b ON b.id = r.booking_id
       WHERE b.slot_date = ?
         AND b.status IN ('confirmed','paid')
-      ORDER BY b.slot_hour, r.position`).bind(date).all();
+      ORDER BY b.slot_start_min, r.position`).bind(date).all();
 
   const withheld = (results || [])
     .filter(r => r.marketing_consent !== 1)

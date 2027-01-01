@@ -25,6 +25,7 @@
 
 import { decideBooking, cancelBooking } from './bookingops.js';
 import { checkIn } from './checkin.js';
+import { hhmm, rangeOf, startOf } from './session.js';
 
 const enc = new TextEncoder();
 const INVITE_MINUTES = 15;
@@ -140,8 +141,7 @@ function shortDate(iso) {
   const dt = new Date(Date.UTC(y, m - 1, d));
   return `${DAYS[dt.getUTCDay()]} ${d} ${MONTHS[m - 1]} ${y}`;
 }
-const hhmm = h => String(h).padStart(2, '0') + ':00';
-const slotOf = b => `${shortDate(b.slot_date)}, ${hhmm(b.slot_hour)}-${hhmm(b.slot_hour + 1)}`;
+const slotOf = b => `${shortDate(b.slot_date)}, ${rangeOf(b)}`;
 const rand = c => c ? 'R' + (c / 100).toFixed(0) : 'no charge';
 const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 
@@ -162,11 +162,11 @@ function bookingLine(b) {
 
 async function adminDay(env, chatId, date) {
   const { results } = await env.DB.prepare(
-    `SELECT b.id,b.status,b.slot_hour,b.riders,b.boards,b.day_passes,b.amount_cents,
+    `SELECT b.id,b.status,b.slot_hour,b.slot_start_min,b.slot_minutes,b.riders,b.boards,b.day_passes,b.amount_cents,
             b.name,b.phone,b.minor,b.indemnity_status,r.label AS rate_label
        FROM booking b JOIN rate r ON r.id=b.rate_id
       WHERE b.slot_date=? AND b.status IN ('awaiting_payment','paid','awaiting_approval','confirmed')
-      ORDER BY b.slot_hour, b.created_at`).bind(date).all();
+      ORDER BY b.slot_start_min, b.created_at`).bind(date).all();
 
   const closed = await env.DB.prepare('SELECT reason FROM closure WHERE day=?').bind(date).first();
   const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
@@ -181,7 +181,7 @@ async function adminDay(env, chatId, date) {
     .reduce((n, b) => n + b.amount_cents, 0);
 
   const lines = results.map(b =>
-    `${hhmm(b.slot_hour)}  ${b.name}${b.minor ? ' (under 18)' : ''}\n` +
+    `${hhmm(startOf(b))}  ${b.name}${b.minor ? ' (under 18)' : ''}\n` +
     `  ${b.id} · ${b.riders} rider${b.riders === 1 ? '' : 's'} · ${b.rate_label} · ${STATUS[b.status] || b.status}\n` +
     `  ${b.phone} · indemnity ${b.indemnity_status}`);
 
@@ -192,10 +192,10 @@ async function adminDay(env, chatId, date) {
 
 async function adminPending(env, chatId) {
   const { results } = await env.DB.prepare(
-    `SELECT b.id,b.slot_date,b.slot_hour,b.riders,b.boards,b.day_passes,b.amount_cents,
+    `SELECT b.id,b.slot_date,b.slot_hour,b.slot_start_min,b.slot_minutes,b.riders,b.boards,b.day_passes,b.amount_cents,
             b.name,b.phone,b.status,r.label AS rate_label
        FROM booking b JOIN rate r ON r.id=b.rate_id
-      WHERE b.status='awaiting_approval' ORDER BY b.slot_date,b.slot_hour`).all();
+      WHERE b.status='awaiting_approval' ORDER BY b.slot_date,b.slot_start_min`).all();
   if (!results.length) return say(env, chatId, 'Nothing waiting on approval.');
   return say(env, chatId,
     'Waiting on approval:\n\n' +
@@ -213,18 +213,18 @@ async function myBookings(env, chatId, customerId) {
     // Rider-facing, so a non-public member label is swapped out in SQL. The
     // staff queries above deliberately keep the real label: staff are who the
     // internal rate is for.
-    `SELECT b.id,b.status,b.slot_date,b.slot_hour,b.riders,b.boards,b.day_passes,
+    `SELECT b.id,b.status,b.slot_date,b.slot_hour,b.slot_start_min,b.slot_minutes,b.riders,b.boards,b.day_passes,
             b.amount_cents,
             CASE WHEN r.public = 1 THEN r.label ELSE 'Member session' END AS rate_label
        FROM booking b JOIN rate r ON r.id=b.rate_id
-      WHERE lower(b.email)=? ORDER BY b.slot_date DESC, b.slot_hour DESC`).bind(c.email).all();
+      WHERE lower(b.email)=? ORDER BY b.slot_date DESC, b.slot_start_min DESC`).bind(c.email).all();
   if (!results.length)
     return say(env, chatId, 'Nothing booked yet. Grab a slot at theropes.co.za/book');
 
   const today = new Date().toISOString().slice(0, 10);
   const live = ['confirmed', 'paid', 'awaiting_approval', 'awaiting_payment', 'held'];
   const up = results.filter(b => b.slot_date >= today && live.includes(b.status))
-    .sort((a, b) => a.slot_date.localeCompare(b.slot_date) || a.slot_hour - b.slot_hour);
+    .sort((a, b) => a.slot_date.localeCompare(b.slot_date) || startOf(a) - startOf(b));
   const past = results.filter(b => !up.includes(b)).slice(0, 10);
 
   const parts = [];
@@ -307,7 +307,7 @@ const helpFor = link => link.role === 'admin'
 function checkinReply(res) {
   const r = res.rider;
   if (!r) return 'That code is not one of ours.';
-  const where = `${r.name} \u2014 ${shortDate(r.slot_date)} at ${String(r.slot_hour).padStart(2, '0')}:00`;
+  const where = `${r.name} \u2014 ${shortDate(r.slot_date)} at ${rangeOf(r)}`;
   const who = `${r.booking_id} \u00b7 rider ${r.position} of ${r.riders}`
     + (r.minor ? ' \u00b7 under 18, parent must be at the park' : '');
 
@@ -323,7 +323,7 @@ function checkinReply(res) {
 /** The riders on one booking and where each of them stands. */
 async function checkinList(env, chatId, ref) {
   const b = await env.DB.prepare(
-    'SELECT id,status,slot_date,slot_hour,riders FROM booking WHERE id=?').bind(ref).first();
+    'SELECT id,status,slot_date,slot_hour,slot_start_min,slot_minutes,riders FROM booking WHERE id=?').bind(ref).first();
   if (!b) return say(env, chatId, `No booking ${ref}.`);
 
   const { results } = await env.DB.prepare(
@@ -344,7 +344,7 @@ async function checkinList(env, chatId, ref) {
   });
 
   return say(env, chatId,
-    `${ref} \u00b7 ${shortDate(b.slot_date)} at ${String(b.slot_hour).padStart(2, '0')}:00 \u00b7 `
+    `${ref} \u00b7 ${shortDate(b.slot_date)} at ${rangeOf(b)} \u00b7 `
     + `${b.status.replace(/_/g, ' ')}\n\n${lines.join('\n')}\n\n`
     + `/checkin ${ref} <number> to check one in.`);
 }
