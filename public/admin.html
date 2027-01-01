@@ -125,6 +125,15 @@ input:focus{outline:none;border-color:var(--blush)}
 .flag.show{display:block}
 .flag b{color:var(--blush)}
 .slot-h{font-family:var(--f-cond);font-weight:800;font-size:17px;text-transform:uppercase;color:var(--blush);border-bottom:1px solid var(--hair);padding-bottom:6px;margin:22px 0 10px;letter-spacing:.04em}
+.wiNotice{border:2px solid var(--hair);border-radius:var(--r-sm);padding:14px 16px;margin:14px 0}
+.wiNotice #wiNoticeText{font-size:13px;line-height:1.55;color:var(--mute);max-height:190px;overflow:auto}
+.wiNotice #wiNoticeText p{margin:0 0 9px}
+.wiTick{display:flex;gap:10px;align-items:flex-start;margin-top:12px;font-size:13px;cursor:pointer}
+.wiTick input{margin-top:2px;flex:0 0 auto}
+.wiRider{border-top:2px solid var(--hair);padding-top:12px;margin-top:12px}
+.wiRider .lbl i{font-style:normal;color:var(--blush-2)}
+.wiLinks{margin-top:14px}
+.wiLinks a{display:block;font-size:12px;word-break:break-all;margin:2px 0 8px}
 .totals{display:flex;gap:28px;flex-wrap:wrap;margin-top:18px;padding-top:16px;border-top:2px solid var(--hair)}
 .totals div b{display:block;font-family:var(--f-cond);font-weight:800;font-size:28px;line-height:1}
 .totals div span{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--mute)}
@@ -201,7 +210,66 @@ input:focus{outline:none;border-color:var(--blush)}
         <div class="row" style="align-items:flex-end">
           <div style="min-width:190px"><div class="lbl">Date</div><input type="date" id="dayDate"></div>
           <div class="sp"></div>
+          <button class="btn ghost sm" id="walkin"><span>Walk-in</span></button>
           <button class="btn ghost sm" id="closeDay"><span>Close this day</span></button>
+        </div>
+
+        <!-- The desk. A rider with no booking becomes one, through the same
+             rules the public form goes through - see walkIn() in src/index.js.
+             Everything downstream hangs off a booking row, so there is no
+             lighter version of this to build. -->
+        <div class="paper hide" id="wiPanel">
+          <p class="note" id="wiIntro"></p>
+          <div class="row">
+            <div style="flex:1.4;min-width:200px"><div class="lbl">Rate</div>
+              <select id="wiRate"></select></div>
+            <div style="flex:1;min-width:150px"><div class="lbl">Session</div>
+              <select id="wiStart"></select></div>
+          </div>
+          <p class="note" id="wiSlotMsg"></p>
+
+          <div class="row" style="margin-top:4px">
+            <div style="min-width:120px"><div class="lbl">Riders</div>
+              <select id="wiCount"></select></div>
+            <div style="min-width:120px" id="wiBoardWrap"><div class="lbl">Board rental</div>
+              <select id="wiBoards"></select></div>
+            <div style="min-width:130px"><div class="lbl">Day passes</div>
+              <select id="wiPasses"></select></div>
+          </div>
+
+          <div id="wiRiders"></div>
+
+          <div class="row" style="margin-top:10px">
+            <div style="flex:1;min-width:160px"><div class="lbl">Booked by (name)</div>
+              <input type="text" id="wiName" maxlength="60" placeholder="Who is paying"></div>
+            <div style="flex:1;min-width:150px"><div class="lbl">Mobile</div>
+              <input type="tel" id="wiPhone" maxlength="20"></div>
+            <div style="flex:1.2;min-width:190px"><div class="lbl">Email</div>
+              <input type="email" id="wiEmail" maxlength="120"></div>
+          </div>
+          <div class="row">
+            <div style="flex:1;min-width:220px"><div class="lbl">Emergency contact</div>
+              <input type="text" id="wiEmerg" maxlength="80" placeholder="Name and number"></div>
+          </div>
+
+          <!-- CPA s49 wants the notice in front of the consumer before they
+               enter the transaction. At a desk that means staff showing them
+               the words, so the words are printed here rather than summarised,
+               and they come from /api/notice - the same constant the signing
+               page renders, so the two cannot drift. -->
+          <div class="wiNotice" id="wiNoticeBox">
+            <div class="lbl">Risk notice — read this to them</div>
+            <div id="wiNoticeText">Loading the notice…</div>
+            <label class="wiTick"><input type="checkbox" id="wiAck">
+              <span>I showed this rider the notice above and they accepted it.</span></label>
+          </div>
+
+          <div class="flag" id="wiErr"></div>
+          <div class="row">
+            <button class="btn sm" id="wiGo"><span>Take the booking</span></button>
+            <button class="btn ghost sm" id="wiCancel"><span>Never mind</span></button>
+          </div>
+          <div class="hide" id="wiDone"></div>
         </div>
         <div class="paper hide" id="closePanel">
           <p class="note" id="closeNote"></p>
@@ -523,6 +591,12 @@ const paidPanel = b => '<div class="paper hide" data-paid-for="' + esc(b.id) + '
       + '<span>Record ' + ZAR(b.amount_cents) + '</span></button>'
   + '</div></div>';
 
+/* A walk-in looks exactly like any other booking on the sheet, which is the
+   point -- but staff should be able to see at a glance which ones the desk
+   took, and under whose name. Web bookings have no booked_by and get no tag. */
+const deskTag = b => b.booked_by
+  ? '<span class="meta"> \u00b7 taken at the desk by ' + esc(b.booked_by) + '</span>' : '';
+
 function payLine(b){
   if(b.payment_method === 'arrival' && !b.paid_at){
     return '<div class="owes">Owes ' + ZAR(b.amount_cents) + ' at the desk'
@@ -648,7 +722,7 @@ async function loadDay(){
             <div class="row">
               <div style="flex:1;min-width:230px">
                 <div class="who">${esc(b.name)} <span class="tag" style="vertical-align:4px">${esc(b.status.replace(/_/g,' '))}</span></div>
-                <div class="meta"><span class="ref">${esc(b.id)}</span> · ${esc(b.rate_label)} · ${b.riders} rider${b.riders>1?'s':''} · ${ZAR(b.amount_cents)}</div>
+                <div class="meta"><span class="ref">${esc(b.id)}</span> · ${esc(b.rate_label)} · ${b.riders} rider${b.riders>1?'s':''} · ${ZAR(b.amount_cents)}${deskTag(b)}</div>
                 <div class="meta">${esc(b.email)} · ${esc(b.phone)}</div>
                 ${payLine(b)}
                 ${b.emergency ? '<div class="meta">Emergency: ' + esc(b.emergency) + '</div>' : ''}
@@ -709,6 +783,225 @@ $('closeGo').onclick = async () => {
   } catch(e){ flag($('err'), e.message); }
   finally { $('closeGo').disabled = false; }
 };
+
+/* ------------------------------------------------------------- the desk */
+/* A rider walks up without a booking. Nothing here decides whether they may
+   ride: the rate's own rules, the age gate, the band's ceiling, its weekday,
+   its day cap and the eligibility declaration all belong to placeBooking on
+   the server, and this panel only collects what that needs and reports what
+   it says back. The amount on the button is computed here for the staff
+   member's benefit; the server computes the one that is charged. */
+const WI = { rates: [], rate: null, notice: null, busy: false };
+
+const wiOpts = (sel, list, val) => {
+  sel.innerHTML = list.map(o =>
+    '<option value="' + esc(o.v) + '"' + (String(o.v) === String(val) ? ' selected' : '') + '>'
+    + esc(o.t) + '</option>').join('');
+};
+const wiNum = (from, to) => { const a = []; for (let i = from; i <= to; i++) a.push({v:i,t:String(i)}); return a; };
+const wiLen = m => m < 60 ? m + ' minutes'
+  : (m % 60 === 0 ? (m/60) + ' hour' + (m>60?'s':'') : Math.floor(m/60) + ' hour ' + (m%60) + ' minutes');
+
+$('walkin').onclick = async () => {
+  const panel = $('wiPanel');
+  if (!panel.classList.contains('hide')) { panel.classList.add('hide'); return; }
+  $('closePanel').classList.add('hide');
+  panel.classList.remove('hide');
+  $('wiDone').classList.add('hide');
+  flag($('wiErr'), '');
+  $('wiIntro').textContent = 'Takes a booking at the desk for ' + $('dayDate').value
+    + ', under your name. It goes through exactly the same rules as the website, '
+    + 'and the rider still has to sign before they ride.';
+
+  // The notice fails closed, as it does on /book: if we cannot show the words
+  // we must not take the booking.
+  if (!WI.notice) {
+    try {
+      WI.notice = await (await fetch('/api/notice')).json();
+      $('wiNoticeText').innerHTML = '<p>' + esc(WI.notice.text) + '</p>';
+    } catch (_) {
+      $('wiNoticeText').textContent = 'The risk notice could not be loaded, so a booking '
+        + 'cannot be taken here. Refresh and try again.';
+    }
+  }
+  if (!WI.rates.length) {
+    try {
+      WI.rates = (await (await fetch('/api/rates')).json()).rates || [];
+    } catch (_) { flag($('wiErr'), 'Rates could not be loaded.'); }
+  }
+  wiOpts($('wiRate'), WI.rates.map(r => ({ v: r.id, t: r.label + ' \u2014 ' + ZAR(r.cents) })));
+  wiOpts($('wiPasses'), wiNum(0, 6));
+  await wiRateChanged();
+};
+
+$('wiCancel').onclick = () => $('wiPanel').classList.add('hide');
+$('wiRate').onchange = wiRateChanged;
+$('wiCount').onchange = () => { wiPaintRiders(); wiPrice(); };
+$('wiBoards').onchange = wiPrice;
+$('wiPasses').onchange = wiPrice;
+
+async function wiRateChanged(){
+  WI.rate = WI.rates.find(r => r.id === $('wiRate').value) || null;
+  if (!WI.rate) return;
+
+  // The band's own ceiling, never wider than the park's four.
+  const cap = Math.min(4, Number(WI.rate.max_riders || 4));
+  wiOpts($('wiCount'), wiNum(1, cap), Math.min(Number($('wiCount').value || 1), cap));
+
+  // A gear-inclusive band is not offered a board at all, exactly as on /book:
+  // the question is not asked rather than asked and answered with a zero.
+  $('wiBoardWrap').classList.toggle('hide', !!WI.rate.includes_gear);
+  wiOpts($('wiBoards'), wiNum(0, cap), 0);
+
+  wiPaintRiders();
+  await wiLoadStarts();
+  wiPrice();
+}
+
+async function wiLoadStarts(){
+  const date = $('dayDate').value;
+  $('wiStart').innerHTML = '';
+  $('wiSlotMsg').textContent = 'Checking what is free\u2026';
+  try {
+    const d = await (await fetch('/api/availability?date=' + encodeURIComponent(date)
+      + '&rateId=' + encodeURIComponent(WI.rate.id))).json();
+    // Each reason a band can be closed answers in its own field, so the desk
+    // is told which one rather than shown an empty list to interpret.
+    if (d.open === false) { $('wiSlotMsg').textContent = 'The park is closed on this day.'; return; }
+    if (d.onItsDay === false) {
+      const day = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.runsOn];
+      $('wiSlotMsg').textContent = WI.rate.label + ' runs on '
+        + (day ? day + 's' : 'another day') + ' only.';
+      return;
+    }
+    if (d.placesLeft === 0) {
+      $('wiSlotMsg').textContent = WI.rate.label + ' is fully booked for this day \u2014 all '
+        + d.dayCap + ' places are taken.';
+      return;
+    }
+    if (!d.starts || !d.starts.length) {
+      $('wiSlotMsg').textContent = 'Nothing free on this day for that rate.'; return;
+    }
+    wiOpts($('wiStart'), d.starts.map(x => ({ v: x.start, t: x.label + ' to ' + x.ends })));
+    $('wiSlotMsg').textContent = wiLen(d.minutes) + ' on the water, up to '
+      + d.maxRiders + (d.maxRiders === 1 ? ' rider' : ' riders')
+      + (d.placesLeft != null ? ' \u00b7 ' + d.placesLeft + ' places left today' : '');
+  } catch (_) { $('wiSlotMsg').textContent = 'Could not check availability.'; }
+}
+
+/* One row per rider, because one row per rider is what the booking stores.
+   A shared date of birth across four people is the hole item 15 closed. */
+function wiPaintRiders(){
+  const n = Number($('wiCount').value || 1);
+  const elig = WI.rate && WI.rate.eligibility ? WI.rate.eligibility : '';
+  const host = $('wiRiders');
+  if (host.dataset.shape === n + '|' + elig) return;
+  host.dataset.shape = n + '|' + elig;
+  let h = '';
+  for (let i = 1; i <= n; i++) {
+    h += '<div class="wiRider"><div class="row">'
+      + '<div style="flex:1.3;min-width:170px"><div class="lbl">Rider ' + i + ' \u2014 name</div>'
+        + '<input type="text" class="wi-n" maxlength="60"></div>'
+      + '<div style="flex:1;min-width:150px"><div class="lbl">Date of birth</div>'
+        + '<input type="date" class="wi-d"></div>'
+      + '</div>'
+      // Never pre-ticked: it records that this rider said they qualified, and
+      // ticking it for them is exactly the bug the booking page had first.
+      + (elig ? '<label class="wiTick"><input type="checkbox" class="wi-e">'
+                + '<span>' + esc(elig) + '</span></label>' : '')
+      + '</div>';
+  }
+  host.innerHTML = h;
+}
+
+function wiPrice(){
+  if (!WI.rate) return;
+  const n = Number($('wiCount').value || 1);
+  const boards = WI.rate.includes_gear ? 0 : Number($('wiBoards').value || 0);
+  const passes = Number($('wiPasses').value || 0);
+  const base = WI.rate.price_mode === 'flat' ? WI.rate.cents : WI.rate.cents * n;
+  const total = base + boards * 5000 + passes * 5000;
+  $('wiGo').querySelector('span').textContent = 'Take the booking \u00b7 ' + ZAR(total);
+}
+
+$('wiGo').onclick = async () => {
+  if (WI.busy) return;
+  flag($('wiErr'), '');
+  const date = $('dayDate').value;
+  const riders = [...document.querySelectorAll('#wiRiders .wiRider')].map(row => {
+    const e = row.querySelector('.wi-e');
+    const r = {
+      name: row.querySelector('.wi-n').value.trim(),
+      dob: row.querySelector('.wi-d').value,
+      emergency: $('wiEmerg').value.trim() || null,
+    };
+    if (e) r.eligibilityAck = e.checked;
+    return r;
+  });
+
+  // Caught here only to save a round trip; the server refuses all of it too.
+  if (!$('wiStart').value) return flag($('wiErr'), 'Pick a session time.');
+  for (let i = 0; i < riders.length; i++) {
+    if (!riders[i].name) return flag($('wiErr'), 'Rider ' + (i+1) + ' needs a name.');
+    if (!riders[i].dob) return flag($('wiErr'), 'Rider ' + (i+1) + ' needs a date of birth.');
+  }
+  if (!$('wiName').value.trim() || !$('wiPhone').value.trim() || !$('wiEmail').value.trim())
+    return flag($('wiErr'), 'Name, mobile and email are needed so they can find the booking later.');
+  if (!$('wiAck').checked)
+    return flag($('wiErr'), 'The risk notice has to be shown to them first.');
+
+  WI.busy = true; $('wiGo').disabled = true;
+  try {
+    const r = await fetch('/api/admin/walkin', {
+      method: 'POST', credentials: 'same-origin', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        date, start: Number($('wiStart').value), rateId: WI.rate.id, riders,
+        name: $('wiName').value.trim(), email: $('wiEmail').value.trim(),
+        phone: $('wiPhone').value.trim(), emergency: $('wiEmerg').value.trim() || null,
+        boards: WI.rate.includes_gear ? 0 : Number($('wiBoards').value || 0),
+        dayPasses: Number($('wiPasses').value || 0),
+        noticeAck: true,
+      }),
+    });
+    if (r.status === 401) { showLogin(); return; }
+    const d = await r.json();
+    if (!r.ok) {
+      // The server's refusals carry the detail that makes them useful - which
+      // rider, which ceiling, how many places are left - so they are spelled
+      // out rather than reduced to the bare message.
+      let m = d.error || 'That booking was refused.';
+      if (d.name) m += ' \u2014 ' + d.name;
+      if (d.capacity) m += ' (this rate takes ' + d.capacity + ')';
+      if (d.placesLeft != null) m += ' (' + d.placesLeft + ' of ' + d.dayCap + ' left)';
+      if (d.minimumAge) m += ' (minimum age ' + d.minimumAge + ')';
+      return flag($('wiErr'), m);
+    }
+    wiDone(d);
+  } catch (e) { flag($('wiErr'), e.message); }
+  finally { WI.busy = false; $('wiGo').disabled = false; }
+};
+
+/* Nobody rides unsigned, and at a desk the fix is the rider's own phone. The
+   links are shown rather than emailed because the confirmation may not go
+   anywhere - RESEND_API_KEY decides that, and the rider is standing here. */
+function wiDone(d){
+  const owed = d.dueOnArrival
+    ? '<p class="note"><b>Collect ' + ZAR(d.dueOnArrival) + '</b> before they ride.</p>' : '';
+  $('wiDone').innerHTML = '<div class="wiLinks"><p class="note"><b>' + esc(d.bookingId)
+    + ' is booked.</b></p>' + owed
+    + '<p class="note">Each rider signs on their own phone. Nobody gets on the water '
+    + 'unsigned \u2014 or use the printed form and the paper panel on their name below.</p>'
+    + (d.riders || []).map(r =>
+        '<div class="lbl">' + esc(r.name) + '</div><a href="' + esc(r.signUrl)
+        + '" target="_blank" rel="noopener">' + esc(r.signUrl) + '</a>').join('')
+    + '</div>';
+  $('wiDone').classList.remove('hide');
+  ['wiName','wiPhone','wiEmail','wiEmerg'].forEach(k => { $(k).value = ''; });
+  $('wiAck').checked = false;
+  $('wiRiders').dataset.shape = '';
+  wiPaintRiders();
+  loadDay();
+}
 
 /* ------------------------------------------------------- what the till took */
 

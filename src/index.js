@@ -6,7 +6,7 @@ import { newToken, qrSvg, checkinLink, ticket as readTicket } from './checkin.js
 import { send, confirmationHtml } from './email.js';
 import { handleAccount, verifyLink, sweepAccountTokens } from './account.js';
 import { handleTelegramWebhook, notifyAdmins, sweepInvites } from './telegram.js';
-import { handleAdmin } from './admin.js';
+import { handleAdmin, requireAdmin } from './admin.js';
 import { purge } from './retention.js';
 import { publicGallery, serveMedia } from './gallery.js';
 import { publicFeed as igFeed, refreshToken as igRefreshToken, refreshFeed as igRefreshFeed } from './instagram.js';
@@ -154,7 +154,22 @@ async function getAvailability(env, url) {
 }
 
 async function createBooking(env, request) {
-  const b = await request.json();
+  return placeBooking(env, await request.json(), {
+    ip: request.headers.get('CF-Connecting-IP') || null,
+  });
+}
+
+/* Every rule a booking must pass, and the writes that follow, in one place.
+   The public form and the admin walk-in desk both come through here: the
+   rules about who may ride what, at what price, up to how many riders, on
+   which day and with which declaration are not things a second front end gets
+   its own copy of. That is the lesson src/bookingops.js exists for (item 14),
+   applied to the other end of the lifecycle.
+
+   ctx.ip is whose address is recorded against the risk-notice acknowledgement,
+   and ctx.bookedBy names the admin when it was taken at the desk -- which is
+   also what says the address is the park's and not the customer's. */
+async function placeBooking(env, b, ctx = {}) {
   const need = ['date', 'rateId', 'riders', 'name', 'email', 'phone'];
   for (const k of need) if (!b[k]) return json({ error: `${k} required` }, 400);
 
@@ -301,15 +316,18 @@ async function createBooking(env, request) {
     minor: isMinor ? 1 : 0, hold_expires_at: new Date(holdExpires).toISOString(),
     created_at: now(), updated_at: now(),
     notice_version: notice.version, notice_hash: notice.hash, notice_ack_at: now(),
-    notice_ip: request.headers.get('CF-Connecting-IP') || null,
+    notice_ip: ctx.ip || null,
+    // NULL means the customer booked it themselves. Set, it names the admin
+    // at the desk -- and says the notice_ip above is the park's, not theirs.
+    booked_by: ctx.bookedBy || null,
   };
 
   await env.DB.prepare(`INSERT INTO booking
     (id,status,slot_key,slot_date,slot_hour,slot_start_min,slot_minutes,
      rate_id,riders,boards,day_passes,amount_cents,
      name,email,phone,dob,emergency,experience,notes,minor,hold_expires_at,created_at,updated_at,
-     notice_version,notice_hash,notice_ack_at,notice_ip)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+     notice_version,notice_hash,notice_ack_at,notice_ip,booked_by)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(...Object.values(booking)).run();
 
   const stamp = now();
@@ -322,7 +340,8 @@ async function createBooking(env, request) {
           stamp, stamp)));
 
   await log(env, id, 'created',
-    { rate: b.rateId, riders, amount, minors: people.filter(p => p.minor).length });
+    { rate: b.rateId, riders, amount, minors: people.filter(p => p.minor).length,
+      ...(ctx.bookedBy ? { at: 'desk', by: ctx.bookedBy } : {}) });
 
   // Free rate (female Home Towers members) skips checkout entirely.
   if (amount === 0) {
@@ -360,6 +379,45 @@ async function createBooking(env, request) {
     .bind(pay.name, checkout.ref, now(), id).run();
 
   return json({ bookingId: id, amount, redirectUrl: checkout.redirectUrl, holdExpires });
+}
+
+/* The desk. Somebody walks up without a booking and staff make them one.
+
+   It is NOT a lighter booking. Everything downstream hangs off a booking row
+   -- the waiver, the check-in gate, the ticket, the day sheet and the takings
+   -- so a walk-in that skipped any of it would be a rider the park cannot
+   sign, cannot check in and cannot charge. So this calls placeBooking, which
+   means the age gate, the band's rider ceiling, its weekday, its day cap, the
+   eligibility declaration, flat pricing, gear suppression and the reservation
+   on the Day object are all the same code the public form goes through, and a
+   refusal comes back in the same words.
+
+   What it adds is who took it, and the links staff need to hand over: a
+   walk-in has no confirmation email worth waiting for, and the rider is
+   standing there with a phone. */
+async function walkIn(env, request, actor) {
+  const res = await placeBooking(env, await request.json(), {
+    ip: request.headers.get('CF-Connecting-IP') || null,
+    bookedBy: actor.username,
+  });
+  if (res.status !== 200) return res;
+
+  const out = await res.json();
+  const riders = await env.DB.prepare(
+    `SELECT position,name,checkin_token FROM rider WHERE booking_id=? ORDER BY position`)
+    .bind(out.bookingId).all();
+
+  return json({
+    ...out,
+    // Nobody rides unsigned, and at the desk the fix is a phone, not an
+    // inbox. Staff read these out or show the QR; a rider with no phone gets
+    // the printed form and the paper-waiver panel beside this one.
+    riders: (riders.results || []).map(r => ({
+      position: r.position, name: r.name,
+      signUrl: `${env.PUBLIC_ORIGIN}/sign?t=${r.checkin_token}`,
+      ticketUrl: `${env.PUBLIC_ORIGIN}/ticket?t=${r.checkin_token}`,
+    })),
+  });
 }
 
 /** Payment cleared (or wasn't needed): confirm the seat, send the indemnity. */
@@ -470,6 +528,13 @@ export default {
       try {
         if (p === '/api/gallery' && request.method === 'GET') return await publicGallery(env);
         if (p === '/api/instagram' && request.method === 'GET') return await igFeed(env, ctx);
+        // A walk-in is a booking, and bookings live here, so the handler
+        // does too -- it only borrows the admin view's idea of a session.
+        if (p === '/api/admin/walkin' && request.method === 'POST') {
+          const actor = await requireAdmin(env, request);
+          if (!actor) return json({ error: 'unauthorised' }, 401);
+          return await walkIn(env, request, actor);
+        }
         if (p.startsWith('/api/admin/')) return await handleAdmin(env, request, url);
         if (p.startsWith('/api/account/') || p === '/api/me' || p.startsWith('/api/me/'))
           return await handleAccount(env, request, url);

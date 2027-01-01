@@ -481,6 +481,7 @@ async function day(env, url) {
     `SELECT b.id,b.status,b.slot_hour,b.slot_start_min,b.slot_minutes,b.riders,b.boards,b.day_passes,b.amount_cents,
             b.name,b.email,b.phone,b.emergency,b.experience,b.notes,b.minor,
             b.indemnity_status,b.payment_method,b.paid_at,b.paid_by,b.payment_kind,b.payment_note,
+            b.booked_by,
             r.label AS rate_label
        FROM booking b JOIN rate r ON r.id = b.rate_id
       WHERE b.slot_date = ?
@@ -673,6 +674,16 @@ async function openDay(env, url, actor) {
 }
 
 /* ---------------------------------------------------------------- dispatch */
+
+/* The one way another module asks "is this request a signed-in admin, and
+   who?". The walk-in desk needs it: a walk-in is an ordinary booking, so it
+   is made by the booking code in src/index.js rather than by a second copy of
+   the rules here, but it still has to be a named member of staff making it.
+   Exported rather than duplicated so there is one idea of an admin session,
+   and so disabling somebody reaches the desk as it reaches everything else. */
+export async function requireAdmin(env, request) {
+  return whoami(env, readCookie(request, COOKIE));
+}
 
 export async function handleAdmin(env, request, url) {
   if (!env.ADMIN_PASSWORD) return json({ error: 'not found' }, 404);
