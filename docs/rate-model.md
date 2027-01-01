@@ -12,8 +12,36 @@ up to four riders. Seven of those four assumptions are now variable.
 pricing, gear inclusion, weekday restriction, the day-wide cap and the
 eligibility declaration all work and are tested on production.
 
-**The eight bands are not seeded**, because four values below are still open.
-Each band is a row; none of them needs code.
+**The bands are seeded** as of 2027-01-01 (migration `021_rate_bands.sql`,
+CLAUDE.md item 40). Eight rates were named and **seven rows** came out of them:
+the R800 Ladies Thursday hour is R200 × 4 written out rather than a band of its
+own, and functions and events have no band at all. None of them needed code.
+
+The four open values were settled the same day:
+
+| Question | Answer |
+|---|---|
+| Grom session length | **One hour**, so the twelve places fill as three sessions |
+| The R800 ladies hour | **Not a band** — it is 4 × R200 |
+| Gear on the R300 / R550 sessions | **Board rental still extra**, unlike the coached bands |
+| Under-18 prices on theme days | **One price whatever the age** |
+
+The seeded card:
+
+| Band | Price | Mins | Max | Priced | Gear | Day | Cap | Other |
+|---|---|---|---|---|---|---|---|---|
+| General Public | R250 | 60 | 4 | per rider | — | any | — | 18+ |
+| Under 18 | R150 | 60 | 4 | per rider | — | any | — | minors only |
+| 15 Minute Session | R300 | 15 | 2 | the session | — | any | — | |
+| 30 Minute Session | R550 | 30 | 2 | the session | — | any | — | |
+| Beginner Package | R700 | 30 | 1 | the session | included | any | — | one-on-one |
+| Group Coaching | R1 400 | 70 | 4 | the session | included | any | — | |
+| Grom Sundays | R150 | 60 | 4 | per rider | — | Sun | 12 riders | minors only |
+| Ladies Thursdays | R200 | 60 | 4 | per rider | — | Thu | — | declaration |
+| Wake Skate Wednesdays | R200 | 60 | 4 | per rider | — | Wed | — | walk-ins |
+
+Still open: the **walk-in screen** for staff to book a Wednesday arrival at the
+desk. Nothing in this codebase can yet take a rider with no booking row.
 
 ---
 

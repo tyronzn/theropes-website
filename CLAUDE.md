@@ -85,7 +85,7 @@ schema.sql       D1 tables and seed rates
 migrations/      002 accounts, 003 telegram, 004 riders, 005 check-in,
                  ... 012 signatures, 013 notice, 014 marketing, 015 paper,
                  016 paper photo, 017 gallery date, 018 pay on arrival,
-                 019 payment kind, 020 sessions
+                 019 payment kind, 020 sessions, 021 rate bands
 src/checkin.js   check-in: tokens, QR, and the one place that says yes or no
 src/takings.js   what the till took on a day, and who took it
 ```
@@ -1452,15 +1452,71 @@ who takes it.
     reading **14:45–15:15** on the success screen, the day sheet, the ticket and
     the signing page.
 
-    **The eight bands are not seeded yet** — four values are still open (grom
-    session length, whether the R800 ladies hour is a flat band, gear on the
-    R300 and R550 sessions, and under-18 prices on the theme days). The engine
-    takes them as rows. Also still to do: the **walk-in screen** so staff can
-    book a Wednesday arrival at the desk (nothing in this codebase can take a
-    rider with no booking — the waiver, the gate, the ticket and the takings
-    all hang off a booking row), the `/legal#data` line for the declaration,
-    and the rate copy on the other eight pages, which still says *four riders
-    to a slot* without saying the session is yours.
+    **The bands are seeded — see item 40**, which also closed the
+    `/legal#data` line for the declaration and the rate copy. Still to do: the
+    **walk-in screen** so staff can book a Wednesday arrival at the desk
+    (nothing in this codebase can take a rider with no booking — the waiver,
+    the gate, the ticket and the takings all hang off a booking row).
+
+40. **The rate card is seeded, and eight rates became seven rows.** 2027-01-01.
+    Migration `021_rate_bands.sql`. Item 39 built the engine; this is the data
+    it was built to carry, and **not one band needed a line of code** — which
+    was the point of putting the rules on the `rate` table rather than in
+    branches.
+
+    **Two of the eight are not rows.** The **R800 Ladies Thursday hour** is
+    R200 per person times four riders, which is the same thing written out;
+    Tyron confirmed it, and a second Thursday band would have been two prices
+    for one product. **Functions and events** have no band at all — the answer
+    is "DM us on Instagram", so it is copy on `/rates` and `/book`, with no
+    booking path.
+
+    The four open values were settled the same day: **grom sessions are an
+    hour**, so the twelve places fill as three sessions; the **R300 and R550
+    short sessions still take board rental on top**, unlike the two coached
+    bands, which include gear; and the **theme days are one price whatever the
+    age** — an under-18 who wants the cheaper rate books the standard R150
+    band instead.
+
+    `grom_sunday` is `minors_only`, so every rider must be under 18 on the day;
+    with `MIN_RIDER_AGE` at 12 a grom is 12 to 17. Its `day_cap` of 12 counts
+    **rider places across the Sunday**, not bookings. `ladies_thursday` is the
+    only band with an `eligibility` sentence, and it is the rate row that holds
+    the wording, so the sentence on the page and the one behind the rider's
+    declaration cannot drift.
+
+    **A theme band is an extra band on its day, not a takeover** — General
+    Public and Under 18 still sell on a Sunday, Wednesday or Thursday, which is
+    tested.
+
+    **Rate copy is still not shared, so it was four edits.** The booking page's
+    cards and blurbs; `/rates` rebuilt into five groups (hourly, short
+    sessions, coaching, theme days, rentals) plus a Functions & Events callout;
+    `/legal` §3; and the CTA line on six pages, which said *four riders to a
+    slot* — true, but silent on the thing that changed, that the session is
+    yours and nobody else books into it.
+
+    **`/legal` §14 now declares the eligibility confirmation**, which item 39
+    left open: what it is, that each rider gives it for themselves, that **no
+    gender is asked for or stored**, that it is used for nothing but allowing
+    that booking, and that it is kept for the booking's own three years.
+
+    Tested against every band: flat pricing not multiplying for two riders, a
+    board dropped on both gear-inclusive bands, the one-rider ceiling on the
+    beginner package, the 70-minute coaching session running 11:00–12:10 and
+    refusing 12:00 while releasing 12:15, groms refused on a Tuesday and
+    refused for an adult, the twelfth and thirteenth grom places, General
+    Public still selling on a Grom Sunday, the declaration refused when one of
+    two riders left it untaken, and each theme band refused on the wrong
+    weekday in its own words.
+
+    **A note for anyone clearing test data.** Reservation lives in the `Day`
+    Durable Object, not in D1, so deleting a `booking` row by hand leaves the
+    session still held and the start unbookable. Cancel, decline and the hold
+    sweep all release properly; only direct SQL does not. `src/retention.js`
+    has the same property and it does not matter there, because it only purges
+    dates three years gone and a `Day` object that old is never consulted
+    again.
 
 ## Conventions
 
