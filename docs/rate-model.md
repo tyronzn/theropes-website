@@ -7,7 +7,13 @@ introduced a **new kind of rule**, not just a new price. Before this, every band
 was the same shape: a price per rider, on a one-hour slot, on any open day, for
 up to four riders. Seven of those four assumptions are now variable.
 
-Nothing here is built yet. This is the model to be corrected, then implemented.
+**The engine is built and live** as of 2027-01-01 (CLAUDE.md item 39): the
+15-minute grid, exclusive sessions, per-band durations, rider ceilings, flat
+pricing, gear inclusion, weekday restriction, the day-wide cap and the
+eligibility declaration all work and are tested on production.
+
+**The eight bands are not seeded**, because four values below are still open.
+Each band is a row; none of them needs code.
 
 ---
 
