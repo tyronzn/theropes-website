@@ -37,9 +37,17 @@ logo file. They are exact; don't "improve" them.
 
 ## Business rules
 
-- **4 riders per one-hour slot.** Capacity is enforced in the `Slot` Durable
-  Object, not in D1 — two simultaneous checkouts on the last seat must not both
-  succeed.
+- **A booking is a session, and the session is exclusive.** One party to a
+  session — nobody else books into yours. Sessions start on a **15-minute
+  grid** and run as long as their rate says (15, 30, 60, 70 minutes), so a
+  booking is a start plus a length, not an hour. Reservation is enforced in the
+  **`Day`** Durable Object, one per date, not in D1: two simultaneous checkouts
+  on overlapping spans must not both succeed, and a session that crosses an
+  hour boundary cannot be decided by an object that only owns one hour. See
+  item 39.
+- **Up to 4 riders**, narrowed per rate by `rate.max_riders` (1 on the beginner
+  package, 2 on the short sessions). `SLOT_CAPACITY` stays the park's ceiling
+  and is never widened by a band.
 - Public rates: **General Public R250** (18 and over) and **Under 18 R150**.
   Board rental R50, non-rider day pass R50. Those two are the only bands on
   the public booking page, settled by Tyron 2026-12-28.
@@ -64,7 +72,8 @@ logo file. They are exact; don't "improve" them.
 public/          static site (index.html, gallery.html, legal.html, admin.html,
                  film, logo)
 src/index.js     Worker entry: API router + asset fallthrough + cron sweep
-src/slot.js      Durable Object — one per slot, owns capacity and holds
+src/day.js       Durable Object — one per date, owns the day's timeline
+src/session.js   the one vocabulary for when a session runs
 src/bookings …   booking lifecycle lives in index.js for now
 src/payments/    provider adapters behind one interface
 src/admin.js     admin auth (password secret + signed cookie) and admin API
@@ -76,7 +85,7 @@ schema.sql       D1 tables and seed rates
 migrations/      002 accounts, 003 telegram, 004 riders, 005 check-in,
                  ... 012 signatures, 013 notice, 014 marketing, 015 paper,
                  016 paper photo, 017 gallery date, 018 pay on arrival,
-                 019 payment kind
+                 019 payment kind, 020 sessions
 src/checkin.js   check-in: tokens, QR, and the one place that says yes or no
 src/takings.js   what the till took on a day, and who took it
 ```
@@ -1340,6 +1349,118 @@ who takes it.
 
     Still open: no partial payments, and no way to record a float, a refund or
     a cash-up variance. Those want a real till, not a booking system.
+
+39. **Sessions — the engine stops assuming an hour.** 2027-01-01. Migration
+    `020_sessions.sql`, `src/day.js`, `src/session.js`, and the rate model
+    written down first in `docs/rate-model.md`.
+
+    Tyron named **eight new rates in one sitting** and each one introduced a
+    new *kind* of rule rather than a new price: 15 and 30 minute sessions
+    priced flat for up to two riders, a one-on-one beginner package, a
+    70-minute group coaching session, Grom Sundays with twelve rider places a
+    day, Ladies Thursdays with an eligibility rule, Wake Skate Wednesdays with
+    walk-ins, and functions and events that are a DM rather than a band.
+
+    Four assumptions were in every file. All four broke at once: **a slot is an
+    hour**, **a slot is shared**, **price is per rider**, **capacity is four**.
+    So the model was written to one page and corrected *before* any code —
+    building it band by band out of chat messages is how it goes wrong.
+
+    **Reservation moved from one object per hour to one per day.** A 70-minute
+    session spans five 15-minute cells. Holding five cells through five
+    objects is five separate decisions, so two parties booking overlapping
+    spans can interleave and each win some of them — an overlap nobody can
+    see, which is the precise failure the old `Slot` object existed to prevent.
+    Serialising per hour stopped being enough the moment a session could cross
+    an hour boundary. `Day` makes the whole reservation one serialised
+    decision and answers a day's availability in **one call where the old shape
+    cost nine**, which matters on a 10ms budget. `Slot` is gone; the wrangler
+    migration is tag `v2` with `deleted_classes`.
+
+    `Day` owns overlap and the opening window and **nothing else**. Who may
+    book what, when, at what price and up to how many riders is the rate's
+    business, settled before anything reaches it. Two sessions clash when each
+    begins before the other ends — abutting is not clashing, so 08:00–08:30 and
+    08:30–09:00 both stand. Starts land on the grid; ends land wherever the
+    duration puts them, so the 70-minute session finishes at 09:10 and the next
+    start is 09:15, which leaves the changeover rather than modelling it.
+
+    **Every new rule is a column on `rate`, not a branch**: `minutes`,
+    `max_riders`, `price_mode`, `includes_gear`, `weekday`, `day_cap`,
+    `eligibility`, `walk_in`. The same reasoning as `minors_only` in item 25 —
+    that replaced a hardcoded `rateId === 'ht_child_guest'` check, so the band
+    that came later needed a row and not a second branch. A ninth rate should
+    cost a row. Defaults keep every existing band exactly as it was: 60
+    minutes, four riders, per rider.
+
+    `price_mode` is the one that changes money. **'flat' buys the session,
+    'per_rider' buys a place in it** — R550 is thirty minutes for two people
+    between them, not each. `includes_gear` suppresses the R50 board add-on,
+    and a board sent in the request anyway is **dropped rather than charged**:
+    the question is not asked, so an answer cannot be smuggled past it.
+
+    **`day_cap` counts riders, not bookings.** Twelve grom places across a
+    Sunday means a booking of three children uses three. Checked before the
+    session is held, like every other refusal here, so a rejected booking never
+    locks the water.
+
+    **Eligibility is a per-rider declaration and deliberately not a gender
+    column.** `rider.eligibility_ack` keeps three states, as marketing consent
+    does in item 32: NULL never asked, 0 declined, 1 declared. Only 1 permits
+    the booking, it is never inferred and never defaulted, and the booking page
+    reads the **wording off the rate row** so the record and the sentence the
+    rider agreed to cannot drift. The first version of the page sent
+    `eligibilityAck: true` unconditionally, which asserted the declaration on
+    the rider's behalf and defeated the whole point of asking; it is a real
+    tick now, one per rider, unticked, and switching to an unrestricted band
+    takes them away. It records that somebody *said they qualified for a band*,
+    which is a far smaller thing to hold than a gender against every rider who
+    ever books — and it still needs its line on `/legal#data`, which is not
+    written yet.
+
+    **Availability is asked per band.** A fifteen-minute gap takes a
+    fifteen-minute session and nothing longer, so the answer depends on the
+    duration, and the duration comes from the band rather than the query — a
+    client cannot ask for an odd length and be told something true about a
+    session the park does not sell. Three rules can close a band on a day the
+    water is open (its weekday, its day cap, the park being shut) and **each
+    answers with its own field**, so the page says *"Grom Sundays runs on
+    Sundays only"* or *"all 12 places are taken"* rather than showing an empty
+    list the customer has to interpret.
+
+    **`slot_start_min` and `slot_minutes` are the truth.** `slot_hour` stays,
+    is now **derived**, and means only the hour a session begins in — it cannot
+    tell 08:00–09:00 from 08:15–08:30. Old rows were **backfilled**, unlike the
+    nullable columns in items 31 and 18: those were left alone because an older
+    booking genuinely had no acknowledgement and no payment method, whereas an
+    old booking really was a 60-minute session on the hour. The value was
+    recoverable, so it was recovered.
+
+    `src/session.js` holds the one formatter because **six surfaces were each
+    doing `hour + 1` arithmetic** that is now wrong: the confirmation email,
+    the ticket, the signing page, `/account`, the admin day sheet and the
+    Telegram bot. The day sheet groups by **session start** rather than by
+    hour, and every `ORDER BY slot_hour` became `slot_start_min` — ordering by
+    hour cannot separate two sessions inside one.
+
+    Tested: a cross-hour hold refusing 09:00 and releasing 09:15, abutting
+    sessions both standing, off-grid and after-close refused, flat pricing at
+    R550 for two riders rather than R1 100, a board dropped on a gear-inclusive
+    band, a wrong weekday and an exhausted day cap each refused in their own
+    words, a declaration refused when untaken and stamped when made, every
+    refusal leaving the day untouched, and a real booking through the page
+    reading **14:45–15:15** on the success screen, the day sheet, the ticket and
+    the signing page.
+
+    **The eight bands are not seeded yet** — four values are still open (grom
+    session length, whether the R800 ladies hour is a flat band, gear on the
+    R300 and R550 sessions, and under-18 prices on the theme days). The engine
+    takes them as rows. Also still to do: the **walk-in screen** so staff can
+    book a Wednesday arrival at the desk (nothing in this codebase can take a
+    rider with no booking — the waiver, the gate, the ticket and the takings
+    all hang off a booking row), the `/legal#data` line for the declaration,
+    and the rate copy on the other eight pages, which still says *four riders
+    to a slot* without saying the session is yours.
 
 ## Conventions
 
