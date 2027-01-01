@@ -85,7 +85,7 @@ schema.sql       D1 tables and seed rates
 migrations/      002 accounts, 003 telegram, 004 riders, 005 check-in,
                  ... 012 signatures, 013 notice, 014 marketing, 015 paper,
                  016 paper photo, 017 gallery date, 018 pay on arrival,
-                 019 payment kind, 020 sessions, 021 rate bands
+                 019 payment kind, 020 sessions, 021 rate bands, 022 walk-ins
 src/checkin.js   check-in: tokens, QR, and the one place that says yes or no
 src/takings.js   what the till took on a day, and who took it
 ```
@@ -1453,10 +1453,8 @@ who takes it.
     the signing page.
 
     **The bands are seeded — see item 40**, which also closed the
-    `/legal#data` line for the declaration and the rate copy. Still to do: the
-    **walk-in screen** so staff can book a Wednesday arrival at the desk
-    (nothing in this codebase can take a rider with no booking — the waiver,
-    the gate, the ticket and the takings all hang off a booking row).
+    `/legal#data` line for the declaration and the rate copy. **The walk-in
+    desk is built — see item 41.** Nothing from item 39 is still open.
 
 40. **The rate card is seeded, and eight rates became seven rows.** 2027-01-01.
     Migration `021_rate_bands.sql`. Item 39 built the engine; this is the data
@@ -1517,6 +1515,72 @@ who takes it.
     has the same property and it does not matter there, because it only purges
     dates three years gone and a `Day` object that old is never consulted
     again.
+
+41. **The desk can take a booking, and it is the same booking.** 2027-01-01.
+    Migration `022_walkin.sql`, `placeBooking` and `walkIn` in `src/index.js`,
+    a `requireAdmin` export from `src/admin.js`, and a **Walk-in** panel in the
+    admin day sheet.
+
+    Wake Skate Wednesdays advertises walk-ins and nothing could take one. The
+    deeper problem was that **nothing here could take a rider with no booking
+    row at all** — the waiver, the check-in gate, the ticket, the day sheet and
+    the takings every one of them hang off a booking — so "just let them ride"
+    was never a thing the system could express.
+
+    **So a walk-in is not a lighter booking; it is the same booking.**
+    `createBooking` was split into a thin HTTP handler and **`placeBooking`**,
+    which holds every rule and every write, and the desk calls that. The age
+    gate, the band's rider ceiling, its weekday, its day cap, the eligibility
+    declaration, flat pricing, gear suppression and the reservation on the
+    `Day` object are therefore **one implementation, not two**, and a refusal
+    reaches the desk in the same words it reaches the website. That is item
+    14's `bookingops.js` rule — the thing that must never be written twice —
+    applied to the other end of the lifecycle.
+
+    The handler lives in `src/index.js` because bookings do, and borrows the
+    admin view's idea of a session through a new `requireAdmin` export rather
+    than a second copy. So **disabling somebody reaches the desk** as it
+    reaches everything else (item 23's point, again).
+
+    **`booked_by` is nullable and not backfilled.** NULL means the customer
+    booked it themselves, which every booking before this genuinely was — item
+    31's reasoning, not item 39's: there was no value to recover, because the
+    fact did not exist. It also **qualifies `notice_ip` beside it**: for a desk
+    booking that address is the park's own browser, not the customer's, and
+    `booked_by` is what says so. Reading a notice acknowledgement without it
+    would put the park's IP against the customer's consent and look like
+    evidence it is not — the same care taken over `medium='paper'` in item 33.
+
+    **CPA s49 is not changed by the counter.** The notice must be in front of
+    the consumer before they enter the transaction, so the panel **prints the
+    notice text** rather than summarising it, reads it from `/api/notice` — the
+    same constant the signing page renders, so the two cannot drift — and
+    **fails closed** if it cannot load. The tick says the rider was shown it.
+    The eligibility tick is **never pre-ticked**, for the reason item 39 had to
+    learn the hard way.
+
+    **Nobody rides unsigned, and the gate is untouched.** `judge()` reads
+    `indemnity_status` and nothing else, so a walk-in is refused at the water
+    exactly as anyone else is — verified directly, refused before signing and
+    admitted after, with *collect R650* riding on the yes. At a desk the fix is
+    the rider's own phone, so the panel hands back **each rider's `/sign` link**:
+    the confirmation email may not go anywhere (`RESEND_API_KEY` decides that)
+    and the rider is standing there. A rider with no phone gets the printed
+    form and the paper panel already on their name.
+
+    The day sheet tags it **taken at the desk by ‹name›**. A walk-in otherwise
+    looks like any other booking, which is the point.
+
+    Tested: 401 with no session; a two-rider flat band at R550 and not R1 100;
+    a board dropped on the beginner package; three riders on a two-rider band,
+    an under-12, a grom on a Tuesday, an undeclared ladies booking, an
+    overlapping session, an off-grid start and a missing notice acknowledgement
+    all refused in the server's own words; and a real booking through the panel
+    reading 13:30–14:00 on the sheet with *Owes R650 at the desk* beside it.
+
+    Still open: nothing records a **partial payment**, so a walk-in who pays
+    half is not expressible — that is the same gap items 36 and 38 left, and it
+    wants a real till.
 
 ## Conventions
 

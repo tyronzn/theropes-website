@@ -40,8 +40,10 @@ The seeded card:
 | Ladies Thursdays | R200 | 60 | 4 | per rider | — | Thu | — | declaration |
 | Wake Skate Wednesdays | R200 | 60 | 4 | per rider | — | Wed | — | walk-ins |
 
-Still open: the **walk-in screen** for staff to book a Wednesday arrival at the
-desk. Nothing in this codebase can yet take a rider with no booking row.
+**The walk-in desk is built** (CLAUDE.md item 41): staff take a booking for
+somebody standing at the counter, through the same `placeBooking` the website
+goes through, and the panel hands back each rider's signing link. Nothing in
+the rate model is still open.
 
 ---
 
