@@ -200,11 +200,15 @@
       <div class="panel">
         <div class="panel-step active" data-step="1">
           <h3>Who's riding?</h3>
-          <p class="hint">Rates are per person, per one-hour slot.</p>
+          <p class="hint">Some rates are per rider, some are one price for the whole
+            session — each card says which, and how long it runs.</p>
           <div class="opt-grid" id="sessionOpts"></div>
           <div class="flag" id="guestFlag">
             <b>Home Towers guests need 24 hours' notice.</b> Post your request in the Home Towers group — your usual R number plus the adults and kids you want to host, and the date. Wait for a thumbs up before you confirm plans. We'll hold this slot pending approval.
           </div>
+          <p class="hint" style="margin-top:16px">Functions and events aren't booked here —
+            <a href="https://instagram.com/theropes.co" target="_blank" rel="noopener">DM us on Instagram</a>
+            and we'll put something together for you.</p>
         </div>
 
         <div class="panel-step" data-step="2">
@@ -328,7 +332,7 @@
    BOOKING ENGINE — talks to the Worker API.
    Rates come from /api/rates, live seats from /api/availability,
    bookings are created by /api/bookings and then hand off to
-   the payment provider's checkout. Capacity is the Slot DO's call,
+   the payment provider's checkout. Reservation is the Day DO's call,
    never this file's.
    ============================================================ */
 const BOARD = 50, PASS = 50;
@@ -339,7 +343,17 @@ const BLURB = {
   public:         'Anyone 18 or over. One hour on the cable.',
   public_minor:   'Riders under 18. A parent or guardian must be at the park.',
   ht_adult_guest: "A Home Towers member's adult guest. Needs group approval.",
-  ht_child_guest: "A Home Towers member's guest under 18. Needs group approval."
+  ht_child_guest: "A Home Towers member's guest under 18. Needs group approval.",
+  /* The length and the rider ceiling are printed from the rate itself, under
+     the price, so they are not repeated here. */
+  session_15:     'A quick burn on the cable. One price for the session.',
+  session_30:     'Long enough to find your feet. One price for the session.',
+  beginner:       'One-on-one with a coach, board and vest included. Never ridden before? Start here.',
+  coaching_group: 'Coached session for up to four, gear included. Runs past the hour.',
+  grom_sunday:    'Sundays for the groms. Twelve places a day and they go early.',
+  ladies_thursday:'Thursdays, ladies only. Each rider confirms she qualifies when you book.',
+  wakeskate_wednesday:
+                  'Wednesdays on the skate. Walk-ins welcome, weather permitting.'
 };
 const SHORT = {
   public:         'General Public',
@@ -428,7 +442,7 @@ async function loadRates(){
     optWrap.innerHTML = RATES.map(r => `
       <button class="opt" data-rid="${r.id}">
         <div class="nm">${r.nm}</div><div class="ds">${r.ds}</div>
-        <div class="pr">${r.pr === 0 ? 'FREE' : 'R' + r.pr}</div>
+        <div class="pr">${r.pr === 0 ? 'FREE' : 'R' + r.pr.toLocaleString('en-ZA')}</div>
         <div class="ds">${lengthOf(r.mins)} &middot; ${r.flat ? 'the session' : 'per rider'}${
           r.gear ? ' &middot; gear included' : ''}</div>
       </button>`).join('');
